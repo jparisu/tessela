@@ -1,0 +1,42 @@
+:root {
+  color-scheme: light dark;
+  --brand: #0d5c5f;
+  --brand-ink: #ffffff;
+  --accent: light-dark(#c8471f, #f0744c);
+  --accent-ink: light-dark(#ffffff, #1c0d07);
+  --focus: light-dark(#0d5c5f, #6cc0b5);
+  --panel: light-dark(#ffffff, #1f2322);
+  --raised: light-dark(#f1f3f2, #2a302e);
+  --desk: light-dark(#d7dbd9, #121514);
+  --line: light-dark(#d3d9d6, #3a4240);
+  --ink: light-dark(#17211f, #e9eeec);
+  --soft: light-dark(#54625e, #a3b0ac);
+  --warn: light-dark(#a3260f, #ff9c85);
+}
+:root[data-theme='light'] { color-scheme: light }
+:root[data-theme='dark'] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+html, body, #app { height: 100% }
+body { margin: 0; background: var(--desk); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; overflow: hidden }
+h1, h2, h3, p { margin: 0 }
+button, input, select { font: inherit; color: inherit }
+button { cursor: pointer; border: 1px solid var(--line); background: var(--panel); border-radius: 7px; padding: 6px 11px; min-height: 34px }
+button:hover:not(:disabled, [aria-pressed='true']) { background: var(--raised) }
+button:disabled { opacity: .45; cursor: default }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600 }
+button.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, var(--ink)) }
+button.icon { padding: 0; width: 34px; display: inline-grid; place-items: center; border-color: transparent; background: transparent; flex: none }
+button.icon:hover:not(:disabled, [aria-pressed='true']) { background: var(--raised) }
+button[aria-pressed='true'], button.icon[aria-pressed='true'] { background: var(--brand); color: var(--brand-ink); border-color: var(--brand) }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px }
+select { width: 100%; min-height: 34px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); padding: 4px 8px }
+input[type='number'], input[type='text'] { min-height: 30px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); padding: 3px 7px }
+input[type='range'] { width: 100%; accent-color: var(--brand); margin: 0; height: 22px }
+input[type='checkbox'] { accent-color: var(--brand); width: 18px; height: 18px; margin: 0 }
+input[type='color'] { width: 44px; height: 32px; padding: 2px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); cursor: pointer }
+@media (pointer: coarse) {
+  button, select { min-height: 42px }
+  button.icon { width: 42px }
+  input[type='range'] { height: 34px }
+  input[type='number'], input[type='text'], select { font-size: 16px }
+}

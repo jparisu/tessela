@@ -1,0 +1,61 @@
+# Design
+
+The output is coloured in by hand, so a good result has regions large enough for a pencil, smooth outlines, few but
+useful colours, and a readable number that clearly belongs to its region.
+
+## Conversion steps
+
+Each step caches its output (`engine/pipeline.ts`). A change only repeats the steps after it.
+
+| Step | What it does |
+| --- | --- |
+| Prepare | Crop, flip, rotate, resize, adjust |
+| Smooth | Removes texture but keeps edges (domain transform or mean shift) |
+| Regions | Divides the image into many small pieces with the chosen method |
+| Merge | Joins similar neighbours. The full merge order is stored, so the detail slider only picks where to stop |
+| Palette | Chooses the colours from the regions that will survive |
+| Clean up | Absorbs regions that are too small or narrow, and trims thin tails |
+| Edits | Re-applies the user's own changes |
+| Outlines, numbers | Traces shared borders once, smooths them, places the numbers |
+
+### Methods
+
+- **Follow edges** (default): watershed on the colour gradient. Region borders sit on real edges.
+- **Smooth, then group colours**: edge-preserving smoothing, then colour clustering.
+- **Mean shift**: good for soft photos and poster-like results.
+- **Group colours only**: plain clustering. Suits flat drawings; ragged on photos.
+
+All methods feed the same merge, palette and clean-up steps, so every parameter means the same thing for each.
+
+### Palette rules
+
+1. The maximum is a limit, not a target.
+2. Automatic colours closer than the "avoid similar" distance (CIEDE2000) are merged. The free slot is offered to the
+   colour the palette serves worst, if it is different enough.
+3. Rare colours get extra weight, so a cat keeps its green eyes.
+4. If two touching regions would get the same colour and hide a visible border, a less useful colour is traded for one
+   that keeps it.
+5. Forced colours are always used. One that nothing is close to takes over the nearest automatic colour.
+
+### Numbers
+
+A number goes at the roomiest point of its region. Parts joined by a thin bridge each get one, and large regions repeat
+it. If the smallest allowed number does not fit, it is placed beside the region with a line to it.
+
+## Decisions
+
+- **Sizes are in millimetres on paper.** Pixels say nothing about whether a pencil fits.
+- **User input is stored in original-image coordinates.** It survives crop, flip, rotation and working-size changes.
+- **Edits remember places, not region ids.** On each conversion they are matched to the regions now covering that place.
+  If none fits, the edit is reported and skipped, never applied to the wrong region.
+- **Colour changes come after the palette step**, so they never trigger a new choice of colours.
+- **A download version is "current settings plus overrides".** Any setting can differ. A version on other paper keeps the
+  same regions, scaled.
+- **Screen, PDF, SVG and PNG share one page description** (`export/scene.ts`), so they always match.
+- **No multithreaded WebAssembly.** It needs response headers that GitHub Pages does not let a site set. A single worker
+  is fast enough: while a slider moves, a smaller copy is converted.
+
+## Not done yet
+
+- Finding faces and protecting them automatically
+- Saving a project to continue later
