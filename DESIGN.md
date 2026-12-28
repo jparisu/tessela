@@ -47,7 +47,7 @@ it. If the smallest allowed number does not fit, it is placed beside the region 
 | Tab | What it holds | Kept |
 | --- | --- | --- |
 | Picture | How the image becomes regions and colours | In this browser, reused for the next image |
-| Page | Numbers, lines, paper, legend | In this browser, reused for the next image |
+| Page | Size, legend, numbers, lines | In this browser, reused for the next image |
 | My changes | Crop, drawn regions, detail marks, colour and region edits | With the open image only |
 
 A *style* (Kids, Standard, Detailed) is a starting point. The *detail level* moves all region settings together. A setting
@@ -58,7 +58,11 @@ can be put back. "Reset to defaults" never touches the user's changes to the ima
 
 - **A chosen number colour is always used.** Where it would be hard to read on a coloured region it gets a thin edge.
 - **Removing a colour** gives each of its regions the remaining colour closest to what the image shows there.
-- **Sizes are in millimetres on paper.** Pixels say nothing about whether a pencil fits.
+- **The result has the size of the image unless a paper is chosen.** PNG and SVG files get exactly its pixels, after crop and
+  rotation. A legend below adds height and never changes the picture.
+- **Region and number sizes are in millimetres on paper.** Pixels say nothing about whether a pencil fits. For "Same as the
+  image" they are measured as if the picture filled an A4 page, so the pixel count does not change the regions.
+- **The browser stores only the settings that differ from the defaults**, so improved defaults reach everyone else.
 - **User input is stored in original-image coordinates.** It survives crop, flip, rotation and working-size changes.
 - **Edits remember places, not region ids.** On each conversion they are matched to the regions now covering that place.
   If none fits, the edit is reported and skipped, never applied to the wrong region.

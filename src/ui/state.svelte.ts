@@ -3,7 +3,6 @@ import { toArt, toOriginal } from '../engine/geometry'
 import { sampleRegion } from '../engine/samples'
 import { DEFAULTS, IMAGE_KEYS, levelParams, styleParams } from '../engine/schema'
 import type { Edit, Params, Project, Pt, Result, Style } from '../engine/types'
-import type { RGBA } from '../engine/prepare'
 import { Engine, readImage, toCanvas } from './client'
 
 export type SourceTool = 'pan' | 'lasso' | 'polygon' | 'rect' | 'ellipse' | 'more' | 'less' | 'erase' | 'pick' | 'crop'
@@ -12,10 +11,11 @@ export type Look = 'page' | 'coloured' | 'overlay'
 
 const FULL_CROP = { x: 0, y: 0, w: 1, h: 1 }
 /** Parameters that only change how the page is drawn; they are cheap enough to skip the draft copy */
-const CHEAP = new Set<keyof Params>(['lineColor', 'lineWidth', 'lineStyle', 'frame', 'numbers', 'numberColor', 'numberSize', 'numberMin', 'numberBold', 'numberRepeat', 'numberBridge', 'tinyRegions', 'fill', 'tint', 'legend', 'dpi'])
+const CHEAP = new Set<keyof Params>(['lineColor', 'lineWidth', 'lineStyle', 'frame', 'numbers', 'numberColor', 'numberSize', 'numberMin', 'numberBold', 'numberRepeat', 'numberBridge', 'tinyRegions', 'fill', 'tint', 'legend', 'dpi', 'pngScale'])
 export const newId = () => Math.random().toString(36).slice(2, 9)
 
-const STORE = 'tessela-settings'
+/** Holds only what differs from the defaults, so that better defaults reach people who never changed them */
+const STORE = 'tessela-changed-settings'
 /** Settings from the last visit. Anything missing or of the wrong type falls back to its default. */
 function remembered(): Params {
   const p: Record<string, unknown> = { ...DEFAULTS }
@@ -28,7 +28,7 @@ function remembered(): Params {
   return p as unknown as Params
 }
 function remember(p: Params) {
-  try { localStorage.setItem(STORE, JSON.stringify(Object.fromEntries(Object.entries(p).filter(([k]) => !(IMAGE_KEYS as readonly string[]).includes(k))))) } catch { /* not essential */ }
+  try { localStorage.setItem(STORE, JSON.stringify(Object.fromEntries(Object.entries(p).filter(([k, v]) => !(IMAGE_KEYS as readonly string[]).includes(k) && JSON.stringify(v) !== JSON.stringify(DEFAULTS[k as keyof Params]))))) } catch { /* not essential */ }
 }
 const empty = (): Project => ({ params: remembered(), drawn: [], strokes: [], edits: [] })
 
@@ -52,6 +52,8 @@ class App {
   sourceTool = $state<SourceTool>('pan')
   resultTool = $state<ResultTool>('select')
   look = $state<Look>('page')
+  /** Page on show: 0 is the picture, 1 the legend when it has its own page */
+  sheet = $state(0)
   brush = $state(0.04)
   /** Selected place, in original-image coordinates, so the selection survives a new conversion */
   selected = $state.raw<Pt | null>(null)
@@ -62,7 +64,10 @@ class App {
 
   // Side panel
   tab = $state<'picture' | 'page' | 'mine'>('picture')
-  sections = $state<Record<string, boolean>>({ regions: false, colours: false, image: false, numbers: true, lines: true, paper: false })
+  sections = $state<Record<string, boolean>>({
+    main: true, regions: false, colours: false, image: false, paper: true, numbers: false, lines: false,
+    framing: true, drawn: true, recoloured: true, edited: true, start: true,
+  })
   /** Which picture a phone shows */
   pane = $state<'source' | 'result'>('result')
 
@@ -95,7 +100,7 @@ class App {
     const { params: p, drawn, strokes, edits } = this.project
     return drawn.length + (strokes.length ? 1 : 0) + edits.length + (p.crop.w < 0.9999 || p.crop.h < 0.9999 ? 1 : 0) + (p.rotate || p.flipH || p.flipV ? 1 : 0)
   })
-  pages = $derived(this.result ? buildPages(this.result, { ...this.resultParams, ...(this.look === 'coloured' ? { fill: 'full' as const } : {}) }) : null)
+  pages = $derived(this.result ? buildPages(this.result, { ...this.resultParams, ...(this.look === 'coloured' ? { fill: 'full' as const } : {}) }, this.image ?? undefined) : null)
 
   // ---- Changing the project -------------------------------------------------
 
@@ -116,6 +121,7 @@ class App {
     if (this.project.params[key] === value && live) return
     // The detail level is a shortcut that moves all region settings together
     const more = key === 'level' ? levelParams(value as number) : {}
+    if (key === 'legend') this.sheet = value === 'page' ? 1 : 0 // show what was just asked for
     this.commit({ ...this.project, params: { ...this.project.params, ...more, [key]: value } }, key, live && !CHEAP.has(key))
   }
   patch(p: Partial<Params>) { this.commit({ ...this.project, params: { ...this.project.params, ...p } }) }
@@ -156,20 +162,20 @@ class App {
 
   // ---- Conversion -----------------------------------------------------------
 
-  async open(file: Blob, name: string) {
+  async open(file: Parameters<typeof readImage>[0], name: string) {
     this.loading = true
     this.message = null
     try {
-      const rgba: RGBA = await readImage(file)
+      const { rgba, original } = await readImage(file)
       await this.engine.send({ type: 'image', image: rgba })
       // Settings carry over to the next image; anything tied to places in the old one does not
       this.project = { params: { ...this.project.params, crop: { ...FULL_CROP }, rotate: 0, flipH: false, flipV: false }, drawn: [], strokes: [], edits: [] }
       this.undoStack = []; this.redoStack = []
-      this.image = { name: name.replace(/\.[^.]+$/, '') || 'image', width: rgba.width, height: rgba.height }
+      this.image = { name: name.replace(/\.[^.]+$/, '') || 'image', ...original }
       this.result = null; this.preview = null; this.previewKey = ''
       this.deselect()
       this.sourceTool = 'pan'; this.resultTool = 'select'
-      this.view = { zoom: 1, x: 0.5, y: 0.5 }
+      this.view = { zoom: 1, x: 0.5, y: 0.5 }; this.sheet = 0
       this.convert(false)
     } catch (e) { this.fail(e) } finally { this.loading = false }
   }
@@ -215,10 +221,11 @@ class App {
   toOriginal(p: Pt): Pt { return toOriginal(this.project.params, p) }
 
   /** Select a region (or nothing) by a point on the artwork */
-  select(p: Pt | null) { this.deselect(); if (p) this.selected = this.toOriginal(p) }
+  select(p: Pt | null) { this.deselect(); this.sheet = 0; if (p) this.selected = this.toOriginal(p) }
   pick(index: number) {
     const c = this.result?.palette[index]
     this.deselect()
+    this.sheet = 0
     if (c) this.picked = { hex: c.hex, edit: null }
   }
   deselect() { this.selected = null; this.picked = null; this.regionEdit = null }

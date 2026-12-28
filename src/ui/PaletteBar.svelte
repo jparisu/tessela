@@ -27,7 +27,7 @@
       <div class="card" role="dialog" aria-label={region ? 'Selected region' : `Colour ${index + 1}`}>
         <div class="title"><span class="big" style:background={colour.hex} style:color={ink(colour.hex)}>{index + 1}</span>
           <div><strong>{region ? 'Selected region' : `Colour ${index + 1}`}</strong>
-            <small>{region ? `Uses colour ${index + 1}. Only this region changes.` : `Used in ${many(colour.regions)}${colour.regions > 1 ? '. All of them change' : ''}.`}</small></div>
+            <small>{region ? `Uses colour ${index + 1}${colour.regions > 1 ? `, like ${colour.regions - 1} other${colour.regions > 2 ? 's' : ''} marked softly` : ''}. Only this one changes.` : `Used in ${many(colour.regions)}${colour.regions > 1 ? '. All of them change' : ''}.`}</small></div>
           <button class="icon" aria-label="Close" title="Close" onclick={() => app.deselect()}><Icon name="close" size={16} /></button></div>
         <div class="line"><span>Change to</span>
           <input type="color" value={colour.hex} aria-label="New colour" oninput={(e) => change(e.currentTarget.value, true)} />

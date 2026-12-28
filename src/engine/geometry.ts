@@ -26,6 +26,12 @@ export function toOriginal(v: View, [a, b]: Pt): Pt {
   return [v.crop.x + u * v.crop.w, v.crop.y + w * v.crop.h]
 }
 
+/** Pixel size of the visible artwork at the original's own resolution. */
+export function artPixels(v: View, ow: number, oh: number): { w: number; h: number } {
+  const w = Math.max(1, Math.round(ow * v.crop.w)), h = Math.max(1, Math.round(oh * v.crop.h))
+  return v.rotate % 180 ? { w: h, h: w } : { w, h }
+}
+
 /** Size of the working image for an original of ow × oh pixels. */
 export function workingSize(p: Params, ow: number, oh: number): [number, number] {
   let w = ow * p.crop.w

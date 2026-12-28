@@ -22,6 +22,7 @@ Every push to `main` is tested and published by `.github/workflows/deploy.yml`. 
 | `src/engine` | The conversion. No browser code, runs in a worker |
 | `src/export` | The page description, and the PDF, SVG, PNG and ZIP writers |
 | `src/ui` | The Svelte interface |
+| `src/samples` | Images offered on the start screen. Add a file and it appears |
 | `tests` | Engine, editing and export tests |
 
 [DESIGN.md](DESIGN.md) explains how the conversion works and why.

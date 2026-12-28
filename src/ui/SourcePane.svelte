@@ -59,7 +59,7 @@
   function ratio(): number | null {
     const c = app.cropPreview!, unit = c.height / c.width
     if (aspect === 'square') return unit
-    if (aspect === 'paper') {
+    if (aspect === 'paper' && app.project.params.paper !== 'image') {
       const p = app.project.params, s = p.paper === 'custom' ? { w: p.paperW, h: p.paperH } : PAPERS[p.paper]
       const a = (Math.min(s.w, s.h) - 2 * p.margin) / (Math.max(s.w, s.h) - 2 * p.margin)
       return (c.width > c.height ? 1 / a : a) * unit
@@ -178,7 +178,7 @@
   {#if tool === 'crop'}
     <label class="inline">Shape
       <select bind:value={aspect} onchange={() => setCrop(app.cropRect.x, app.cropRect.y, app.cropRect.x + app.cropRect.w, app.cropRect.y + app.cropRect.h)}>
-        <option value="free">Free</option><option value="paper">Fill the paper</option><option value="square">Square</option>
+        <option value="free">Free</option>{#if app.project.params.paper !== 'image'}<option value="paper">Fill the paper</option>{/if}<option value="square">Square</option>
       </select></label>
     <button onclick={() => (app.cropRect = { x: 0, y: 0, w: 1, h: 1 })}>Whole image</button>
     <button onclick={() => app.endCrop(false)}>Cancel</button>

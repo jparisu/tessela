@@ -59,6 +59,8 @@ export interface Params {
   margin: number
   legend: 'bottom' | 'page' | 'none'
   dpi: number
+  /** PNG pixels per source pixel, when the page is the same size as the image */
+  pngScale: number
 }
 
 /** A region the user drew on the source image. */

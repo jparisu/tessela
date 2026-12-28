@@ -7,7 +7,7 @@ const ADVANCE = 0.556
 const width = (i: Extract<Item, { t: 'text' }>) => (i.text.length * ADVANCE * i.h) / CAP
 
 export function toSvg(page: Page): string {
-  const out = [`<svg xmlns="http://www.w3.org/2000/svg" width="${n(page.w)}mm" height="${n(page.h)}mm" viewBox="0 0 ${n(page.w)} ${n(page.h)}">`]
+  const out = [`<svg xmlns="http://www.w3.org/2000/svg" ${page.px ? `width="${page.px.w}" height="${page.px.h}" preserveAspectRatio="none"` : `width="${n(page.w)}mm" height="${n(page.h)}mm"`} viewBox="0 0 ${n(page.w)} ${n(page.h)}">`]
   for (const i of page.items) {
     if (i.t === 'path') {
       const d = i.subs.map(({ p, closed }) => {
@@ -57,13 +57,18 @@ export function drawItem(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderin
   }
 }
 
-export async function toPng(page: Page, dpi: number): Promise<Blob> {
-  const k = dpi / 25.4, c = document.createElement('canvas')
-  c.width = Math.round(page.w * k); c.height = Math.round(page.h * k)
+/** Pixel size of a page as PNG: tied to the source image when the page is, else set by the resolution. */
+export function pngSize(page: Pick<Page, 'w' | 'h' | 'px'>, { dpi, pngScale }: { dpi: number; pngScale: number }) {
+  const { w, h } = page.px ?? { w: (page.w * dpi) / 25.4, h: (page.h * dpi) / 25.4 }, k = page.px ? pngScale : 1
+  return { w: Math.max(1, Math.round(w * k)), h: Math.max(1, Math.round(h * k)) }
+}
+export async function toPng(page: Page, options: { dpi: number; pngScale: number }): Promise<Blob> {
+  const size = pngSize(page, options), c = document.createElement('canvas')
+  c.width = size.w; c.height = size.h
   const ctx = c.getContext('2d')
-  const fail = () => new Error(`This browser cannot make a PNG of ${c.width} × ${c.height} pixels. Lower the PNG resolution, or use PDF.`)
+  const fail = () => new Error(`This browser cannot make a PNG of ${size.w} × ${size.h} pixels. Choose a smaller PNG under Page, Size and legend, or use PDF.`)
   if (!ctx) throw fail()
-  ctx.scale(k, k)
+  ctx.scale(size.w / page.w, size.h / page.h)
   drawPage(ctx, page)
   const blob = await new Promise<Blob | null>((ok) => c.toBlob(ok, 'image/png'))
   c.width = c.height = 0

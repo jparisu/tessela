@@ -2,6 +2,7 @@ import type { Params } from './types'
 
 /** Portrait width × height in millimetres */
 export const PAPERS: Record<string, { name: string; w: number; h: number; group: string }> = {
+  image: { name: 'Same as the image', w: 210, h: 297, group: 'Image' },
   a2: { name: 'A2', w: 420, h: 594, group: 'Large' },
   a3: { name: 'A3', w: 297, h: 420, group: 'Large' },
   tabloid: { name: 'Tabloid 11 × 17 in', w: 279.4, h: 431.8, group: 'Large' },
@@ -36,6 +37,14 @@ export interface Layout {
 const legendCell = (pageW: number) => Math.max(9, Math.min(17, pageW / 12))
 
 export function layout(p: Params, W: number, H: number, colors: number, legend = p.legend): Layout {
+  if (p.paper === 'image') {
+    // The page is the picture itself. In millimetres it is as large as fits on A4, which is what sizes are measured on.
+    // A legend makes the page taller and never touches the picture.
+    const scale = Math.min(210 / Math.min(W, H), 297 / Math.max(W, H)), w = W * scale, h = H * scale
+    const cell = Math.min(w, legendCell(w)), row = cell * 0.56, cols = Math.max(1, Math.floor((w - 4) / cell))
+    const strip = legend === 'bottom' ? Math.ceil(colors / cols) * row + 6 : 0
+    return { pageW: w, pageH: h + strip, x: 0, y: 0, w, h, scale, margin: 0, legend: { x: (w - Math.min(cols, Math.max(colors, 1)) * cell) / 2 + (cell - row * 1.6) / 4, y: h + 3, w, cell, row, cols } }
+  }
   const size = p.paper === 'custom' ? { w: p.paperW, h: p.paperH } : PAPERS[p.paper] ?? PAPERS.a4
   const landscape = p.orientation === 'auto' ? W > H : p.orientation === 'landscape'
   const short = Math.min(size.w, size.h), long = Math.max(size.w, size.h)

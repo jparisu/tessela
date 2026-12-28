@@ -1,6 +1,7 @@
 import { ringPoints } from '../engine/contours'
 import { contrast, tintHex } from '../engine/color'
 import { layout, type Layout } from '../engine/paper'
+import { artPixels } from '../engine/geometry'
 import type { Params, Result } from '../engine/types'
 
 /** Everything on a page, in millimetres. The screen, PDF, SVG and PNG are all drawn from this, so they always match. */
@@ -8,7 +9,13 @@ export type Item =
   | { t: 'path'; subs: { p: ArrayLike<number>; closed: boolean }[]; fill?: string; stroke?: string; width?: number; dash?: number[] }
   /** x,y is the centre of the text; h is the digit height */
   | { t: 'text'; x: number; y: number; h: number; text: string; color: string; bold: boolean; left?: boolean; halo?: string; region?: number }
-export interface Page { w: number; h: number; items: Item[] }
+export interface Page {
+  w: number
+  h: number
+  items: Item[]
+  /** Exact size in pixels, when the page follows the source image instead of a paper size */
+  px?: { w: number; h: number }
+}
 
 /** Digit height as a fraction of the font size in Helvetica/Arial */
 export const CAP = 0.716
@@ -22,8 +29,13 @@ export const HALO = 0.22
 
 const rect = (x: number, y: number, w: number, h: number) => ({ p: [x, y, x + w, y, x + w, y + h, x, y + h], closed: true })
 
-export function buildPages(r: Result, p: Params): { pages: Page[]; layout: Layout } {
+/** @param source size of the original image in pixels */
+export function buildPages(r: Result, p: Params, source?: { width: number; height: number }): { pages: Page[]; layout: Layout } {
   const L = layout(p, r.width, r.height, r.palette.length)
+  const art = p.paper === 'image' && source ? artPixels(p, source.width, source.height) : null
+  const px = art ? { w: art.w, h: Math.round((art.h * L.pageH) / L.h) } : undefined
+  // Whole pixels for the page, without stretching the picture by the rounding
+  if (px) L.pageH = (px.h * L.h) / art!.h
   const place = (pts: ArrayLike<number>) => {
     const out = new Float32Array(pts.length)
     for (let i = 0; i < pts.length; i += 2) { out[i] = L.x + pts[i] * L.scale; out[i + 1] = L.y + pts[i + 1] * L.scale }
@@ -46,7 +58,9 @@ export function buildPages(r: Result, p: Params): { pages: Page[]; layout: Layou
     const q = place(a.pts)
     return { p: closed ? q.subarray(0, n - 2) : q, closed }
   }), stroke: p.lineColor, width: w, dash })
-  if (p.frame) items.push({ t: 'path', subs: [rect(L.x, L.y, L.w, L.h)], stroke: p.lineColor, width: w })
+  // Without a margin, half of the frame would fall outside the page
+  const f = Math.max(0, w / 2 - Math.min(L.x, L.y))
+  if (p.frame) items.push({ t: 'path', subs: [rect(L.x + f, L.y + f, L.w - 2 * f, L.h - 2 * f)], stroke: p.lineColor, width: w })
 
   if (p.numbers) {
     const lead: { p: ArrayLike<number>; closed: boolean }[] = [], dots: { p: ArrayLike<number>; closed: boolean }[] = []
@@ -65,15 +79,15 @@ export function buildPages(r: Result, p: Params): { pages: Page[]; layout: Layou
     if (lead.length) items.push({ t: 'path', subs: lead, stroke: p.numberColor, width: 0.12 }, { t: 'path', subs: dots, fill: p.numberColor })
   }
 
-  const pages: Page[] = [{ w: L.pageW, h: L.pageH, items }]
+  const pages: Page[] = [{ w: L.pageW, h: L.pageH, items, px }]
   if (p.legend === 'bottom') {
     const avail = L.pageH - L.margin - L.legend.y, rows = Math.ceil(r.palette.length / L.legend.cols)
     drawLegend(items, r, L.legend.x, L.legend.y, L.legend.cell, Math.min(L.legend.row, avail / rows), L.legend.cols)
   } else if (p.legend === 'page') {
-    const cols = Math.max(1, Math.floor((L.pageW - 2 * L.margin) / 32)), extra: Item[] = [{ t: 'path', subs: [rect(0, 0, L.pageW, L.pageH)], fill: '#ffffff' }]
+    const m = Math.max(L.margin, 8), cols = Math.max(1, Math.floor((L.pageW - 2 * m) / 32)), extra: Item[] = [{ t: 'path', subs: [rect(0, 0, L.pageW, L.pageH)], fill: '#ffffff' }]
     const rows = Math.ceil(r.palette.length / cols)
-    drawLegend(extra, r, L.margin, L.margin, 32, Math.min(14, (L.pageH - 2 * L.margin) / rows), cols)
-    pages.push({ w: L.pageW, h: L.pageH, items: extra })
+    drawLegend(extra, r, m, m, 32, Math.min(14, (L.pageH - 2 * m) / rows), cols)
+    pages.push({ w: L.pageW, h: L.pageH, items: extra, px })
   }
   return { pages, layout: L }
 }

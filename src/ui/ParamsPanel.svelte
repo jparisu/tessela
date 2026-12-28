@@ -1,6 +1,6 @@
 <script lang="ts">
   import { normaliseHex } from '../engine/color'
-  import { baseline, FIELDS, isChanged, SECTIONS, STYLES, type Section as Id } from '../engine/schema'
+  import { baseline, FIELDS, isChanged, levelParams, SECTIONS, STYLES, type Section as Id } from '../engine/schema'
   import type { Edit, Params } from '../engine/types'
   import Field from './Field.svelte'
   import Help from './Help.svelte'
@@ -12,12 +12,12 @@
   const fields = (s: Id) => FIELDS.filter((f) => f.section === s && (!f.when || f.when(p)))
   /** Settings of a section that differ from the chosen style */
   const changed = (s: Id): (keyof Params)[] => [
-    ...FIELDS.filter((f) => f.section === s && f.key !== 'level' && isChanged(p, f.key)).map((f) => f.key),
+    ...FIELDS.filter((f) => f.section === s && isChanged(p, f.key)).map((f) => f.key),
     ...(s === 'colours' && p.colorMode !== 'auto' ? ['colorMode' as const] : []),
   ]
   function putBack(keys: (keyof Params)[]) {
     const b = baseline(p)
-    app.patch({ ...Object.fromEntries(keys.map((k) => [k, b[k]])), ...(keys.includes('colorMode') ? { lockedColors: [] } : {}) })
+    app.patch({ ...(keys.includes('level') ? levelParams(b.level) : {}), ...Object.fromEntries(keys.map((k) => [k, b[k]])), ...(keys.includes('colorMode') ? { lockedColors: [] } : {}) })
   }
   const allChanged = $derived(SECTIONS.reduce((n, s) => n + changed(s.id).length, 0))
 
@@ -57,7 +57,7 @@
 
 {#snippet list(s: Id)}
   {#each fields(s) as f (f.key)}
-    <Field field={f} value={p[f.key]} onchange={(v, live) => app.set(f.key, v, live)} onreset={f.key !== 'level' && isChanged(p, f.key) ? () => putBack([f.key]) : undefined} />
+    <Field field={f} value={p[f.key]} onchange={(v, live) => app.set(f.key, v, live)} onreset={isChanged(p, f.key) ? () => putBack([f.key]) : undefined} />
   {/each}
 {/snippet}
 
@@ -84,15 +84,15 @@
 <div class="scroll" role="tabpanel" id="tabpanel" aria-labelledby={`tab-${app.tab}`}>
   {#if app.tab === 'picture'}
     <p class="intro">How your image is turned into regions and colours.</p>
-    <div class="label">Style <Help about="Style" text="A starting point for everything. It also sets line widths and number sizes on the Page tab. You can change any setting afterwards." /></div>
-    <div class="segments" role="group" aria-label="Style">
-      {#each STYLES as s}<button aria-pressed={p.style === s.id} onclick={() => app.applyStyle(s.id)}>{s.name}</button>{/each}
-    </div>
-    <p class="note">{STYLES.find((s) => s.id === p.style)!.hint}{allChanged ? `. Adjusted by you in ${allChanged} place${allChanged === 1 ? '' : 's'}.` : ''}</p>
-    {@render list('main')}
-    <p class="more">Fine-tuning</p>
-    {#each SECTIONS.filter((s) => s.tab === 'picture' && s.id !== 'main') as s (s.id)}
+    {#each SECTIONS.filter((s) => s.tab === 'picture') as s (s.id)}
       <Section name={s.name} hint={s.hint} bind:open={app.sections[s.id]} changed={changed(s.id).length} onreset={() => putBack(changed(s.id))}>
+        {#if s.id === 'main'}
+          <div class="label">Style <Help about="Style" text="A starting point for everything. It also sets line widths and number sizes on the Page tab. You can change any setting afterwards." /></div>
+          <div class="segments" role="group" aria-label="Style">
+            {#each STYLES as s}<button aria-pressed={p.style === s.id} onclick={() => app.applyStyle(s.id)}>{s.name}</button>{/each}
+          </div>
+          <p class="note">{STYLES.find((s) => s.id === p.style)!.hint}{allChanged ? `. Adjusted by you in ${allChanged} place${allChanged === 1 ? '' : 's'}.` : ''}</p>
+        {/if}
         {@render list(s.id)}
         {#if s.id === 'colours'}
           <div class="label">Your own colours <Help about="Your own colours" text="Automatic: the app chooses. Include mine: yours are always used and the app adds the rest. Only mine: nothing else is used. To change a colour of the finished page instead, click it below the result." /></div>
@@ -119,7 +119,7 @@
     {/each}
     <p class="stored">Remembered in this browser and used for your next image too.</p>
   {:else if app.tab === 'page'}
-    <p class="intro">How the page looks when printed: lines, numbers, paper.</p>
+    <p class="intro">How the page looks when printed: size, legend, numbers and lines.</p>
     {#each SECTIONS.filter((s) => s.tab === 'page') as s (s.id)}
       <Section name={s.name} hint={s.hint} bind:open={app.sections[s.id]} changed={changed(s.id).length} onreset={() => putBack(changed(s.id))}>{@render list(s.id)}</Section>
     {/each}
@@ -128,14 +128,14 @@
     <p class="intro">What you changed by hand on this image. It is applied on top of the settings, and applied again whenever a setting changes.</p>
     {#if broken}<p class="alertbox">{broken} change{broken === 1 ? ' no longer fits' : 's no longer fit'} the current settings and {broken === 1 ? 'was' : 'were'} skipped. Delete {broken === 1 ? 'it' : 'them'}, or go back to earlier settings.</p>{/if}
     {#if cropped || turned}
-      <h4>Framing</h4>
+      <Section name="Framing" hint="Crop, rotation and flips of the original." bind:open={app.sections.framing}>
       <ul class="list">
         {#if cropped}<li><span>Cropped</span><button class="icon" aria-label="Undo crop" title="Undo crop" onclick={() => app.patch({ crop: { x: 0, y: 0, w: 1, h: 1 } })}><Icon name="trash" size={15} /></button></li>{/if}
         {#if turned}<li><span>Rotated or flipped</span><button class="icon" aria-label="Undo rotation and flips" title="Undo" onclick={() => app.patch({ rotate: 0, flipH: false, flipV: false })}><Icon name="trash" size={15} /></button></li>{/if}
-      </ul>
+      </ul></Section>
     {/if}
     {#if app.project.drawn.length || app.project.strokes.length}
-      <h4>Drawn on the original</h4>
+      <Section name="Drawn on the original" hint="Regions you drew and places you marked for more or less detail." bind:open={app.sections.drawn}>
       <ul class="list">
         {#each app.project.drawn as d, i (d.id)}
           <li><span>Region {i + 1}</span>
@@ -144,16 +144,17 @@
             <button class="icon" aria-label={`Remove drawn region ${i + 1}`} title="Remove" onclick={() => app.commit({ ...app.project, drawn: app.project.drawn.filter((x) => x !== d) })}><Icon name="trash" size={15} /></button></li>
         {/each}
         {#if app.project.strokes.length}<li><span>Detail marks</span><button class="icon" aria-label="Remove detail marks" title="Remove" onclick={() => app.commit({ ...app.project, strokes: [] })}><Icon name="trash" size={15} /></button></li>{/if}
-      </ul>
+      </ul></Section>
     {/if}
-    {#if is('palette', 'remove').length}<h4>Colours</h4><ul class="list">{#each is('palette', 'remove') as e (e.id)}{@render editRow(e)}{/each}</ul>{/if}
-    {#if is('region', 'merge', 'split').length}<h4>Regions in the result</h4><ul class="list">{#each is('region', 'merge', 'split') as e (e.id)}{@render editRow(e)}{/each}</ul>{/if}
-    {#if app.changeCount}<button class="wide" onclick={() => app.clearChanges()}>Remove all my changes</button>{/if}
-    <h4>{app.changeCount ? 'Change something else' : 'Nothing changed yet. You can:'}</h4>
+    {#if is('palette', 'remove').length}<Section name="Colours" hint="Colours you changed, joined or removed everywhere." bind:open={app.sections.recoloured}><ul class="list">{#each is('palette', 'remove') as e (e.id)}{@render editRow(e)}{/each}</ul></Section>{/if}
+    {#if is('region', 'merge', 'split').length}<Section name="Regions in the result" hint="Single regions you recoloured, merged or split." bind:open={app.sections.edited}><ul class="list">{#each is('region', 'merge', 'split') as e (e.id)}{@render editRow(e)}{/each}</ul></Section>{/if}
+    {#if !app.changeCount}<p class="note">Nothing changed yet.</p>{/if}
+    <Section name="Make a change" hint="Pick a tool, then use it on the original or on the result." bind:open={app.sections.start}>
     <ul class="starts">
       {#each starts as s}<li><button onclick={() => begin(s)}><Icon name={s.icon} />{s.name}</button><Help about={s.name} text={s.hint} /></li>{/each}
       <li class="tip">To change, join or remove a colour, click it below the result.</li>
-    </ul>
+    </ul></Section>
+    {#if app.changeCount}<button class="wide" onclick={() => app.clearChanges()}>Remove all my changes</button>{/if}
     <p class="stored">Belongs to this image only. Opening another image starts fresh.</p>
   {/if}
 </div>
@@ -172,9 +173,7 @@
   .segments button:first-child { border-radius: 7px 0 0 7px; margin-left: 0 }
   .segments button:last-child { border-radius: 0 7px 7px 0 }
   .note { color: var(--soft); font-size: 12.5px; margin: 5px 0 6px }
-  .more { font-weight: 650; margin: 16px 0 6px; color: var(--soft); font-size: 13px }
   .stored { color: var(--soft); font-size: 12.5px; border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px }
-  h4 { font-size: 13px; margin: 14px 0 4px }
   ul { list-style: none; margin: 0; padding: 0 }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px }
   .chips li { display: flex; align-items: center; border: 1px solid var(--line); border-radius: 7px }

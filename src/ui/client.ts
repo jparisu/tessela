@@ -33,9 +33,11 @@ export class Engine {
 /** Longest side kept from an upload. Enough for the largest working size, small enough for phones. */
 const MAX_SOURCE = 2600
 
-export async function readImage(file: Blob): Promise<RGBA> {
+/** `original` is the size of the file itself, which the working copy may be smaller than. */
+export async function readImage(file: Blob | HTMLImageElement | HTMLCanvasElement): Promise<{ rgba: RGBA; original: { width: number; height: number } }> {
   let bmp: ImageBitmap
   try { bmp = await createImageBitmap(file) } catch { throw new Error('This file could not be opened as an image. Try a JPG, PNG or WebP.') }
+  const original = { width: bmp.width, height: bmp.height }
   const k = Math.min(1, MAX_SOURCE / Math.max(bmp.width, bmp.height))
   const c = document.createElement('canvas')
   c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k))
@@ -44,7 +46,7 @@ export async function readImage(file: Blob): Promise<RGBA> {
   ctx.drawImage(bmp, 0, 0, c.width, c.height)
   bmp.close()
   const d = ctx.getImageData(0, 0, c.width, c.height)
-  return { width: d.width, height: d.height, data: d.data }
+  return { rgba: { width: d.width, height: d.height, data: d.data }, original }
 }
 
 export function toCanvas(img: RGBA): HTMLCanvasElement {
@@ -54,8 +56,19 @@ export function toCanvas(img: RGBA): HTMLCanvasElement {
   return c
 }
 
+/** Everything in src/samples, titled by file name: "02-red-fox.jpg" is "Red fox". */
+export const SAMPLES = Object.entries(import.meta.glob<string>('../samples/*.{jpg,jpeg,png,webp}', { eager: true, query: '?url', import: 'default' }))
+  .sort(([a], [b]) => a.localeCompare(b, 'en', { numeric: true }))
+  .map(([path, url]) => { const t = path.replace(/^.*\/|\.\w+$/g, '').replace(/^\d+[-_ ]*/, '').replace(/[-_]+/g, ' '); return { url, name: t.charAt(0).toUpperCase() + t.slice(1) } })
+export async function loadSample(url: string): Promise<HTMLImageElement> {
+  const img = new Image()
+  img.src = url
+  try { await img.decode() } catch { throw new Error('This sample could not be loaded. Check your connection and try again.') }
+  return img
+}
+
 /** A drawn scene, so the app can be tried without a photo at hand. */
-export function sampleImage(): Promise<Blob> {
+export function drawnSample(): HTMLCanvasElement {
   const c = document.createElement('canvas')
   c.width = 1200; c.height = 900
   const x = c.getContext('2d')!
@@ -79,5 +92,5 @@ export function sampleImage(): Promise<Blob> {
   x.strokeStyle = '#5b3a21'; x.lineWidth = 5
   for (const s of [-1, 1]) { x.beginPath(); x.moveTo(bx + s * 36, by + r * 1.2); x.lineTo(bx + s * 28, by + r * 1.55); x.stroke() }
   shape('#8b5a2b', () => x.roundRect(bx - 34, by + r * 1.55, 68, 52, 8))
-  return new Promise((ok) => c.toBlob((b) => ok(b!), 'image/png'))
+  return c
 }

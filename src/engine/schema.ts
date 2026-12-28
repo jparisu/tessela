@@ -8,7 +8,7 @@ export const DEFAULTS: Params = {
   maxColors: 14, minColorDistance: 8, distinctive: 60, colorMode: 'auto', lockedColors: [],
   lineColor: '#4a4a4a', lineWidth: 0.25, lineStyle: 'solid', outlineSmooth: 45, frame: true,
   numbers: true, numberColor: '#5c5c5c', numberSize: 2.8, numberMin: 1.4, numberBold: false, numberRepeat: 55, numberBridge: 2.5, tinyRegions: 'leader',
-  fill: 'none', tint: 25, paper: 'a4', paperW: 210, paperH: 297, orientation: 'auto', margin: 10, legend: 'bottom', dpi: 300,
+  fill: 'none', tint: 25, paper: 'image', paperW: 210, paperH: 297, orientation: 'auto', margin: 10, legend: 'none', dpi: 300, pngScale: 1,
 }
 
 /** Region settings at three points of the master detail level; anything between or beyond is interpolated. */
@@ -49,13 +49,13 @@ export const isChanged = (p: Params, k: keyof Params) => JSON.stringify(p[k]) !=
 export type Key = Exclude<keyof Params, 'crop' | 'lockedColors' | 'style'>
 export type Section = 'main' | 'regions' | 'colours' | 'image' | 'lines' | 'numbers' | 'paper'
 export const SECTIONS: { id: Section; tab: 'picture' | 'page'; name: string; hint: string }[] = [
-  { id: 'main', tab: 'picture', name: 'Main', hint: '' },
+  { id: 'main', tab: 'picture', name: 'Style and detail', hint: 'The settings that matter most. The sections below are only for fine-tuning.' },
   { id: 'regions', tab: 'picture', name: 'Regions', hint: 'How the image is divided. The detail level sets most of these for you.' },
   { id: 'colours', tab: 'picture', name: 'Colours', hint: 'How colours are chosen, and which ones you insist on.' },
   { id: 'image', tab: 'picture', name: 'Image adjustments', hint: 'Changes to the photo before it is converted.' },
+  { id: 'paper', tab: 'page', name: 'Size and legend', hint: 'Size of the result, colour legend and fill.' },
   { id: 'numbers', tab: 'page', name: 'Numbers', hint: 'The numbers printed inside the regions.' },
   { id: 'lines', tab: 'page', name: 'Lines', hint: 'The outlines around the regions.' },
-  { id: 'paper', tab: 'page', name: 'Paper and legend', hint: 'Page size, legend and fill.' },
 ]
 
 export interface Field {
@@ -108,13 +108,14 @@ export const FIELDS: Field[] = [
   { key: 'numberBridge', label: 'Thin bridge width', section: 'numbers', type: 'range', min: 0, max: 15, step: 0.5, unit: 'mm', when: (p) => p.numbers, help: 'When two parts of a region are joined by a neck narrower than this, each part gets a number.' },
   { key: 'tinyRegions', label: 'When a number does not fit', section: 'numbers', type: 'choice', when: (p) => p.numbers, options: [{ value: 'leader', label: 'Put it beside, with a line' }, { value: 'shrink', label: 'Shrink it to fit' }, { value: 'hide', label: 'Leave it out' }], help: 'What to do with regions too small for the smallest number.' },
 
-  { key: 'paper', label: 'Paper', section: 'paper', type: 'choice', options: Object.entries(PAPERS).map(([value, p]) => ({ value, label: p.name, group: p.group })), help: 'Region and number sizes are measured on this paper.' },
+  { key: 'paper', label: 'Size', section: 'paper', type: 'choice', options: Object.entries(PAPERS).map(([value, p]) => ({ value, label: p.name, group: p.group })), help: 'Same as the image: PNG and SVG files get exactly the pixels of your image, and a PDF is as large as fits on A4. The other sizes place the picture on that paper. Regions and numbers are measured in millimetres on this size.' },
   { key: 'paperW', label: 'Custom width', section: 'paper', type: 'range', min: 50, max: 900, step: 1, unit: 'mm', when: (p) => p.paper === 'custom', help: 'Width of the page.' },
   { key: 'paperH', label: 'Custom height', section: 'paper', type: 'range', min: 50, max: 1200, step: 1, unit: 'mm', when: (p) => p.paper === 'custom', help: 'Height of the page.' },
-  { key: 'orientation', label: 'Orientation', section: 'paper', type: 'choice', options: [{ value: 'auto', label: 'Match the image' }, { value: 'portrait', label: 'Portrait' }, { value: 'landscape', label: 'Landscape' }], help: 'Which way round the page goes.' },
-  { key: 'margin', label: 'Margin', section: 'paper', type: 'range', min: 0, max: 50, step: 1, unit: 'mm', help: 'Most home printers need at least 5 mm.' },
-  { key: 'legend', label: 'Colour legend', section: 'paper', type: 'choice', options: [{ value: 'bottom', label: 'Below the picture' }, { value: 'page', label: 'On its own page' }, { value: 'none', label: 'None' }], help: 'The list of numbers and their colours.' },
+  { key: 'orientation', label: 'Orientation', section: 'paper', type: 'choice', when: (p) => p.paper !== 'image', options: [{ value: 'auto', label: 'Match the image' }, { value: 'portrait', label: 'Portrait' }, { value: 'landscape', label: 'Landscape' }], help: 'Which way round the page goes.' },
+  { key: 'margin', label: 'Margin', section: 'paper', type: 'range', min: 0, max: 50, step: 1, unit: 'mm', when: (p) => p.paper !== 'image', help: 'Most home printers need at least 5 mm.' },
+  { key: 'legend', label: 'Colour legend', section: 'paper', type: 'choice', options: [{ value: 'bottom', label: 'Below the picture' }, { value: 'page', label: 'On its own page' }, { value: 'none', label: 'None' }], help: 'The list of numbers and their colours. With the size "Same as the image", a legend below the picture makes the result taller than your image; the picture itself keeps its size.' },
   { key: 'fill', label: 'Regions are', section: 'paper', type: 'choice', options: [{ value: 'none', label: 'White, ready to colour' }, { value: 'tint', label: 'Lightly tinted' }, { value: 'full', label: 'Fully coloured' }], help: 'Tinted regions act as a guide while colouring.' },
   { key: 'tint', label: 'Tint strength', section: 'paper', type: 'range', min: 5, max: 60, step: 1, unit: '%', when: (p) => p.fill === 'tint', help: 'How strong the light tint is.' },
-  { key: 'dpi', label: 'PNG resolution', section: 'paper', type: 'range', min: 100, max: 600, step: 50, unit: 'dpi', help: 'Only for PNG downloads. PDF and SVG are sharp at any size.' },
+  { key: 'dpi', label: 'PNG resolution', section: 'paper', type: 'range', min: 100, max: 600, step: 50, unit: 'dpi', when: (p) => p.paper !== 'image', help: 'Only for PNG downloads. PDF and SVG are sharp at any size.' },
+  { key: 'pngScale', label: 'PNG enlargement', section: 'paper', type: 'range', min: 0.5, max: 4, step: 0.5, unit: '×', when: (p) => p.paper === 'image', help: 'Only for PNG downloads. 1 gives exactly the pixels of your image. Enlarge a small image to keep its numbers readable.' },
 ]

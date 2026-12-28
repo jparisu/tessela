@@ -1,6 +1,8 @@
 <script lang="ts">
   import { buildPages } from '../export/scene'
-  import { toPdf, toPng, toSvg, toZip } from '../export/writers'
+  import { artPixels } from '../engine/geometry'
+  import { layout } from '../engine/paper'
+  import { pngSize, toPdf, toPng, toSvg, toZip } from '../export/writers'
   import { FIELDS, SECTIONS, type Key } from '../engine/schema'
   import type { Params } from '../engine/types'
   import Field from './Field.svelte'
@@ -22,9 +24,18 @@
   export function open() { error = ''; dialog.showModal() }
 
   const chosen = $derived(versions.filter((v) => v.on))
+  const merged = (v: Version): Params => ({ ...app.project.params, ...v.changes })
   const field = (k: string) => FIELDS.find((f) => f.key === k)!
   // Leave out settings that belong to the image itself
-  const available = (v: Version) => FIELDS.filter((f) => !(f.key in v.changes) && f.section !== 'image' && f.key !== 'level')
+  const available = (v: Version) => FIELDS.filter((f) => !(f.key in v.changes) && f.section !== 'image' && f.key !== 'level' && (!f.when || f.when(merged(v))))
+  /** Pixels of a PNG version, and whether its numbers would be too small to read */
+  function png(v: Version) {
+    const p = merged(v), r = app.result, i = app.image
+    if (!r || !i) return null
+    const L = layout(p, r.width, r.height, r.palette.length), a = artPixels(p, i.width, i.height)
+    const s = pngSize({ w: L.pageW, h: L.pageH, px: p.paper === 'image' ? { w: a.w, h: Math.round((a.h * L.pageH) / L.h) } : undefined }, p)
+    return { ...s, small: p.numbers && (p.numberSize * s.w) / L.pageW < 9, image: p.paper === 'image' }
+  }
   function duplicate(v: Version) {
     const i = versions.indexOf(v)
     versions.splice(i + 1, 0, { id: newId(), on: true, name: v.name + ' copy', format: v.format, changes: $state.snapshot(v.changes) as Partial<Params> })
@@ -40,14 +51,14 @@
         working = `Making ${i + 1} of ${list.length}…`
         const params = { ...base, ...v.changes }
         const { result } = await app.engine.send({ type: 'run', project: { ...project, params }, base, preview: false, draft: false })
-        const { pages } = buildPages(result!, params)
+        const { pages } = buildPages(result!, params, app.image!)
         let stem = `${app.image!.name} - ${v.name.trim() || 'version'}`.replace(/[\\/:*?"<>|]/g, '_')
         while (names.has(stem + v.format)) stem += ' 2'
         names.add(stem + v.format)
         if (v.format === 'pdf') files.push({ name: stem + '.pdf', blob: new Blob([toPdf(pages)], { type: 'application/pdf' }) })
         else for (const [n, page] of pages.entries()) {
           const name = `${stem}${n ? ' - legend' : ''}.${v.format}`
-          files.push({ name, blob: v.format === 'svg' ? new Blob([toSvg(page)], { type: 'image/svg+xml' }) : await toPng(page, params.dpi) })
+          files.push({ name, blob: v.format === 'svg' ? new Blob([toSvg(page)], { type: 'image/svg+xml' }) : await toPng(page, params) })
         }
       }
       if (files.length === 1) await save(files[0].name, files[0].blob)
@@ -61,6 +72,10 @@
     }
   }
 </script>
+
+{#snippet pixels(s: ReturnType<typeof png>)}
+  {#if s}<p class={s.small ? 'error' : 'soft'}>{s.w} × {s.h} pixels{s.small ? `. The numbers will be hard to read: ${s.image ? 'add "PNG enlargement"' : 'raise "PNG resolution"'} here, or use PDF.` : ''}</p>{/if}
+{/snippet}
 
 <dialog bind:this={dialog} aria-labelledby="dl-title" onclick={(e) => { if (e.target === dialog && !working) dialog.close() }}>
   <header><h2 id="dl-title">Download</h2><button class="icon" aria-label="Close" onclick={() => dialog.close()}><Icon name="close" /></button></header>
@@ -85,6 +100,7 @@
               <option value="" disabled>Change another setting…</option>
               {#each SECTIONS.filter((s) => available(v).some((f) => f.section === s.id)) as g}<optgroup label={g.name}>{#each available(v).filter((f) => f.section === g.id) as f}<option value={f.key}>{f.label}</option>{/each}</optgroup>{/each}
             </select>
+            {#if v.format === 'png'}{@render pixels(png(v))}{/if}
           </div>
         {/if}
       </li>
@@ -92,7 +108,7 @@
   </ul>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   <footer>
-    <span class="soft">Print at 100% or "actual size" to keep the millimetre sizes.</span>
+    <span class="soft">{app.project.params.paper === 'image' ? 'PNG and SVG have the size of your image. A PDF fits on A4.' : 'Print at 100% or "actual size" to keep the millimetre sizes.'}</span>
     <button class="primary" disabled={!chosen.length || !!working} onclick={run}>{working || (chosen.length > 1 ? `Download ${chosen.length} versions` : 'Download')}</button>
   </footer>
 </dialog>

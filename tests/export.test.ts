@@ -7,8 +7,9 @@ import { layout } from '../src/engine/paper'
 import { placeLabels } from '../src/engine/labels'
 import { edgeDistance } from '../src/engine/regions'
 import { Pipeline } from '../src/engine/pipeline'
+import { artPixels } from '../src/engine/geometry'
 import { buildPages } from '../src/export/scene'
-import { toPdf, toSvg, toZip } from '../src/export/writers'
+import { pngSize, toPdf, toSvg, toZip } from '../src/export/writers'
 import { noisy, params, project, quadrants, run } from './helpers'
 
 const r = run(quadrants(), project())
@@ -17,16 +18,48 @@ const text = (p = params()) => buildPages(r, p).pages[0].items.filter((i) => i.t
 describe('pages', () => {
   it('keeps artwork and legend inside the margins on every paper', () => {
     for (const paper of ['a2', 'a3', 'a4', 'a6', 'p10', 'letter', 'p20s']) for (const n of [5, 60]) {
-      const p = params({ paper }), L = layout(p, 300, 200, n)
+      const p = params({ paper, legend: 'bottom' }), L = layout(p, 300, 200, n)
       expect(L.x).toBeGreaterThanOrEqual(p.margin - 1e-6)
       expect(L.y).toBeGreaterThanOrEqual(p.margin - 1e-6)
       expect(L.legend.y).toBeLessThanOrEqual(L.pageH - p.margin)
     }
   })
   it('hides numbers when asked, but keeps the legend', () => {
-    expect(text().length).toBeGreaterThan(r.palette.length)
-    expect(text(params({ numbers: false })).length).toBe(r.palette.length)
+    expect(text(params({ legend: 'bottom' })).length).toBeGreaterThan(r.palette.length)
+    expect(text(params({ numbers: false, legend: 'bottom' })).length).toBe(r.palette.length)
     expect(text(params({ numbers: false, legend: 'none' })).length).toBe(0)
+  })
+  it('by default gives exactly the size of the source image, whatever its size, crop or rotation', () => {
+    for (const [width, height] of [[1200, 900], [4032, 3024], [333, 1001], [5000, 701]]) for (const v of [{}, { rotate: 90 as const }, { crop: { x: 0.1, y: 0, w: 0.37, h: 0.9 } }]) {
+      const p = params(v), a = artPixels(p, width, height), { pages, layout: L } = buildPages(r, p, { width, height })
+      expect(pages.length).toBe(1)
+      expect(pngSize(pages[0], p)).toEqual(a)
+      expect(toSvg(pages[0])).toContain(`width="${a.w}" height="${a.h}"`)
+      expect([L.x, L.y, L.w, L.h]).toEqual([0, 0, L.pageW, L.pageH])
+      expect(pngSize(pages[0], { ...p, pngScale: 2 })).toEqual({ w: 2 * a.w, h: 2 * a.h })
+    }
+    expect(artPixels(params({ rotate: 90 }), 1200, 900)).toEqual({ w: 900, h: 1200 })
+  })
+  it('a legend below adds height and leaves the picture alone', () => {
+    const src = { width: 1200, height: 1200 }, p = params({ legend: 'bottom' })
+    const plain = buildPages(r, params(), src), a = buildPages(r, p, src), size = pngSize(a.pages[0], p)
+    expect(size.w).toBe(1200)
+    expect(size.h).toBeGreaterThan(1200)
+    expect((a.layout.h * size.h) / a.pages[0].h).toBeCloseTo(1200, 6)
+    expect([a.layout.x, a.layout.y, a.layout.w, a.layout.h]).toEqual([plain.layout.x, plain.layout.y, plain.layout.w, plain.layout.h])
+    expect(run(quadrants(), project({ legend: 'bottom' })).regions.length).toBe(r.regions.length)
+    for (const n of [1, 14, 60]) for (const [W, H] of [[300, 200], [60, 1000]]) {
+      const L = layout(p, W, H, n)
+      expect(L.legend.y + Math.ceil(n / L.legend.cols) * L.legend.row).toBeLessThanOrEqual(L.pageH)
+    }
+  })
+  it('can put the legend on a page of its own', () => {
+    for (const paper of ['image', 'a4']) {
+      const { pages } = buildPages(r, params({ legend: 'page', paper }), { width: 1200, height: 1200 })
+      expect(pages.length).toBe(2)
+      expect(pages[1].items.filter((i) => i.t === 'text').length).toBe(r.palette.length)
+      expect([pages[1].w, pages[1].h]).toEqual([pages[0].w, pages[0].h])
+    }
   })
   it('uses the chosen line and number styles', () => {
     const svg = toSvg(buildPages(r, params({ lineColor: '#123456', lineWidth: 0.7, numberColor: '#654321', numberBold: true })).pages[0])

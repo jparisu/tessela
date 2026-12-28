@@ -5,7 +5,7 @@
   import ParamsPanel from './ParamsPanel.svelte'
   import ResultPane from './ResultPane.svelte'
   import SourcePane from './SourcePane.svelte'
-  import { sampleImage } from './client'
+  import { drawnSample, loadSample, SAMPLES } from './client'
   import { app } from './state.svelte'
 
   let picker: HTMLInputElement
@@ -17,7 +17,14 @@
   let split = $state(0.44)
 
   const take = (f?: File | null) => { if (f) void app.open(f, f.name) }
-  async function sample() { void app.open(await sampleImage(), 'Balloon') }
+  // The balloon is drawn by the app; the rest come from src/samples
+  const balloon = drawnSample()
+  const thumb = document.createElement('canvas')
+  thumb.width = 320; thumb.height = 240
+  thumb.getContext('2d')!.drawImage(balloon, 0, 0, 320, 240)
+  const samples = [{ name: 'Balloon', thumb: thumb.toDataURL('image/jpeg', 0.85), get: async (): Promise<HTMLImageElement | HTMLCanvasElement> => balloon },
+    ...SAMPLES.map((s) => ({ name: s.name, thumb: s.url, get: () => loadSample(s.url) }))]
+  async function sample(s: (typeof samples)[number]) { try { await app.open(await s.get(), s.name) } catch (e) { app.fail(e) } }
 
   async function save(name: string, data: Blob) {
     const a = document.createElement('a'), url = URL.createObjectURL(data)
@@ -122,7 +129,9 @@
         </svg>
         <h2>Turn a picture into a colouring page</h2>
         <p>Drop an image here, paste one, or choose a file.</p>
-        <div><button class="primary" onclick={() => picker.click()} disabled={app.loading}>{app.loading ? 'Opening…' : 'Choose an image'}</button><button onclick={sample} disabled={app.loading}>Try a sample</button></div>
+        <div><button class="primary" onclick={() => picker.click()} disabled={app.loading}>{app.loading ? 'Opening…' : 'Choose an image'}</button></div>
+        <p id="samples">Or try a sample:</p>
+        <ul aria-labelledby="samples">{#each samples as s}<li><button onclick={() => sample(s)} disabled={app.loading}><img src={s.thumb} alt="" loading="lazy" />{s.name}</button></li>{/each}</ul>
         <small>Your image stays on this device. Nothing is uploaded.</small>
       </div>
     </main>
@@ -165,6 +174,9 @@
   .drop h2 { font-size: clamp(24px, 4vw, 34px); line-height: 1.1; text-wrap: balance }
   .drop div { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center }
   .drop div button { padding: 10px 18px }
+  .drop ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 10px }
+  .drop li button { padding: 5px 5px 7px; display: grid; gap: 6px; width: 124px; font-size: 13px }
+  .drop li img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 5px; display: block }
   .drop p, .drop small { color: var(--soft); font-size: 15px }
   .drop small { font-size: 13px }
   .overlay { position: fixed; inset: 0; background: rgb(13 92 95 / .85); color: #fff; display: grid; place-items: center; font-size: 26px; font-weight: 600; pointer-events: none; z-index: 5 }
