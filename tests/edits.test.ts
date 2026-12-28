@@ -100,9 +100,12 @@ describe('re-applying after other changes', () => {
     const share = r.regions.filter((g) => g.color === c).reduce((s, g) => s + g.area, 0) / (r.width * r.height)
     expect(share).toBeCloseTo(0.25, 1)
   })
-  it('is flagged, not applied, when that part has been cropped away', () => {
-    const r = run(img, project({ crop: { x: 0, y: 0, w: 0.45, h: 1 } }, { edits: [recolour] }))
-    expect(r.issues.map((i) => i.id)).toEqual(['1'])
+  it('waits, without a warning, when that part has been cropped away', () => {
+    const crop = { x: 0, y: 0, w: 0.45, h: 1 }, p = project({ crop }, { edits: [recolour] })
+    expect(run(img, p).issues).toEqual([])
+    p.params.basis = { ...p.params.basis, crop }
+    const r = run(img, p)
+    expect(r.issues).toMatchObject([{ id: '1', soft: true }])
     expect(r.palette.some((c) => c.hex === '#ff8800')).toBe(false)
   })
   it('is flagged when the region has been swallowed by a much larger one', () => {

@@ -1,6 +1,7 @@
-import type { Params, Pt } from './types'
+import type { Params, Pt, Rect } from './types'
 
-type View = Pick<Params, 'rotate' | 'flipH' | 'flipV' | 'crop'>
+/** Crop, flips and rotation */
+export type View = Pick<Params, 'rotate' | 'flipH' | 'flipV' | 'crop'>
 
 /** Original image (0..1) → visible artwork (0..1), after crop, flip and rotate. */
 export function toArt(v: View, [x, y]: Pt): Pt {
@@ -32,8 +33,12 @@ export function artPixels(v: View, ow: number, oh: number): { w: number; h: numb
   return v.rotate % 180 ? { w: h, h: w } : { w, h }
 }
 
+/** The frame the conversion works in: upright, and usually the whole image. */
+export const basisView = (p: Pick<Params, 'basis'>): View => ({ rotate: 0, flipH: false, flipV: false, crop: p.basis.crop })
+export const contains = (a: Rect, b: Rect) => b.x >= a.x - 1e-6 && b.y >= a.y - 1e-6 && b.x + b.w <= a.x + a.w + 1e-6 && b.y + b.h <= a.y + a.h + 1e-6
+
 /** Size of the working image for an original of ow × oh pixels. */
-export function workingSize(p: Params, ow: number, oh: number): [number, number] {
+export function workingSize(p: View & Pick<Params, 'resolution'>, ow: number, oh: number): [number, number] {
   let w = ow * p.crop.w
   let h = oh * p.crop.h
   if (p.rotate % 180) [w, h] = [h, w]

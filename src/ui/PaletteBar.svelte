@@ -9,6 +9,7 @@
   const region = $derived(r && app.selectedRegion >= 0 ? r.regions[app.selectedRegion] : null)
   const index = $derived(region ? region.color : app.pickedIndex)
   const colour = $derived(r && index >= 0 ? r.palette[index] : null)
+  const issues = $derived(r?.issues.filter((i) => !i.soft).length ?? 0)
   const many = (n: number) => `${n} region${n === 1 ? '' : 's'}`
 
   let text = $state('')
@@ -21,13 +22,18 @@
   }
 </script>
 
+{#snippet freeze()}
+  {#if region?.frozen === 'no'}<button class="ice" title="Protect this region from every later change" onclick={() => app.freezeRegion()}><Icon name="lock" size={14} />Freeze</button>
+  {:else}<button class="ice" title="Allow changes again to everything frozen together with it" onclick={() => app.unfreezeRegion()}><Icon name="unlock" size={14} />Unfreeze</button>{/if}
+{/snippet}
+
 {#if r}
   <div class="bar">
     {#if colour}
       <div class="card" role="dialog" aria-label={region ? 'Selected region' : `Colour ${index + 1}`}>
         <div class="title"><span class="big" style:background={colour.hex} style:color={ink(colour.hex)}>{index + 1}</span>
           <div><strong>{region ? 'Selected region' : `Colour ${index + 1}`}</strong>
-            <small>{region ? `Uses colour ${index + 1}${colour.regions > 1 ? `, like ${colour.regions - 1} other${colour.regions > 2 ? 's' : ''} marked softly` : ''}. Only this one changes.` : `Used in ${many(colour.regions)}${colour.regions > 1 ? '. All of them change' : ''}.`}</small></div>
+            <small>{region ? `Uses colour ${index + 1}${colour.regions > 1 ? `, like ${colour.regions - 1} other${colour.regions > 2 ? 's' : ''} marked softly` : ''}.${region.frozen === 'all' ? ' Frozen: nothing changes it.' : region.frozen === 'part' ? ' Part of it is frozen and stays.' : ' Only this one changes.'}` : `Used in ${many(colour.regions)}${colour.regions > 1 ? '. All of them change' : ''}${app.pickedFrozen === 'all' ? ', but they are frozen' : app.pickedFrozen === 'some' ? ', except the frozen ones' : ''}.`}</small></div>
           <button class="icon" aria-label="Close" title="Close" onclick={() => app.deselect()}><Icon name="close" size={16} /></button></div>
         <div class="line"><span>Change to</span>
           <input type="color" value={colour.hex} aria-label="New colour" oninput={(e) => change(e.currentTarget.value, true)} />
@@ -35,7 +41,7 @@
         {#if r.palette.length > 1}
           <div class="line top"><span>{region ? 'Or use' : 'Or join with'}</span>
             <div class="mini">{#each r.palette as c, i}{#if i !== index}<button style:background={c.hex} style:color={ink(c.hex)} aria-label={`${region ? 'Use' : 'Join with'} colour ${i + 1}`} onclick={() => change(c.hex, false, true)}>{i + 1}</button>{/if}{/each}</div></div>
-          {#if region}<div class="line"><button onclick={() => app.pick(index)}>Change colour {index + 1} everywhere instead</button></div>
+          {#if region}<div class="line"><button onclick={() => app.pick(index)}>Change colour {index + 1} everywhere instead</button>{@render freeze()}</div>
           {:else}<div class="line"><button class="remove" onclick={() => app.removeColour()}><Icon name="trash" size={15} />Remove this colour</button><Help about="Remove this colour" text="Its regions take the closest of the remaining colours. Touching regions that end up with the same colour become one." /></div>{/if}
         {/if}
       </div>
@@ -49,7 +55,7 @@
           onclick={() => (!region && index === i ? app.deselect() : app.pick(i))}>{i + 1}{#if c.origin !== 'auto'}<b aria-hidden="true"></b>{/if}</button>
       {/each}
     </div>
-    {#if r.issues.length}<p class="warn">{r.issues.length} of your changes no longer {r.issues.length === 1 ? 'fits' : 'fit'}. <button onclick={() => (app.tab = 'mine')}>Show</button></p>{/if}
+    {#if issues}<p class="warn">{issues} of your changes {issues === 1 ? 'was' : 'were'} not applied. <button onclick={() => (app.tab = 'mine')}>Show</button></p>{/if}
   </div>
 {/if}
 
@@ -75,6 +81,7 @@
   .line.top > span { padding-top: 7px }
   .line.top { flex: 1 1 260px }
   .line > span { flex: none; color: var(--soft) }
+  .ice { display: flex; align-items: center; gap: 6px }
   .remove { display: flex; align-items: center; gap: 7px; color: var(--warn) }
   /* Little room: the card takes the place of the colour list */
   @media (max-width: 900px) { .card + .heading, .card + .heading + .swatches { display: none } .card { border: 0; margin: 0; padding: 0; gap: 7px 14px } }

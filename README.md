@@ -14,7 +14,9 @@ This is the Colosseum sample on the start screen, with the settings it opens wit
 
 - Follows the real edges of the picture and keeps every region large enough for a pencil
 - Chooses clearly different colours, or uses the pencils you have
-- Lets you draw, move, merge, split and recolour regions, and mark where detail matters
+- Lets you give each part of the picture its own detail level, and merge, cut and recolour regions
+- Freezes the parts that are finished, so later changes leave them alone
+- Saves the whole project as one file, and keeps recent ones in the browser
 - Prints in any size, from a photo to A2, as PDF, SVG or PNG
 - Downloads four pages at once: finished picture, lines, lines with numbers, and colours with their RGB values
 
@@ -39,7 +41,7 @@ Every push to `main` is tested and published by `.github/workflows/deploy.yml`. 
 | `src/export` | The page description, and the PDF, SVG, PNG and ZIP writers |
 | `src/ui` | The Svelte interface, and the guide in `src/ui/guide` |
 | `src/samples` | Images offered on the start screen, and their settings |
-| `tests` | Engine, editing and export tests |
+| `tests` | Engine, editing, project file and export tests |
 
 [DESIGN.md](DESIGN.md) records the design decisions and the reasons for them.
 

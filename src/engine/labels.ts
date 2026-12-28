@@ -81,7 +81,7 @@ export function placeLabels(map: Int32Array, dist: Float32Array, W: number, H: n
       if (i < 0 || dist[i] < least) continue
       put(i)
       // Repeats help in open areas; squeezed into a narrow part they would only look like stray numbers
-      const roomy = Math.max(least, Math.min(0.6 * full, 0.8 * dist[i]))
+      const roomy = Math.max(least, Math.min(0.9 * full, 0.8 * dist[i]))
       if (o.repeat > 0) for (let n = 0; n < 40; n++) {
         const j = pick(px, s, e, full * 1.4, mine, o.repeat)
         if (j < 0 || dist[j] < roomy) break

@@ -43,7 +43,7 @@
 {/each}
 
 <h3>Changes to one image</h3>
-<p>Crop, rotation, drawn regions, detail marks, and changes to single colours or regions are not settings. They belong to the open image and are listed under "My changes", where each can be removed. See <a href="#guide/algorithms/edits">how they are kept</a> when a setting changes.</p>
+<p>Crop, rotation, areas, detail marks, and changes to single colours or regions are not settings. They belong to the open image and are listed under "My changes", where each can be removed. See <a href="#guide/algorithms/edits">how they are kept</a> when a setting changes.</p>
 
 <style>
   article { padding: 16px 0 4px; border-top: 1px solid var(--line) }

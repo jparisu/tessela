@@ -3,6 +3,8 @@
   import { ringPoints } from '../engine/contours'
   import { haloFor } from '../export/scene'
   import { drawItem, toPath } from '../export/writers'
+  import { rasterLine, splitRegion } from '../engine/edits'
+  import { toArt } from '../engine/geometry'
   import type { Pt } from '../engine/types'
   import Icon, { type IconName } from './Icon.svelte'
   import Viewer from './Viewer.svelte'
@@ -14,13 +16,13 @@
 
   const tool = $derived(app.resultTool)
   const tools: { id: ResultTool; icon: IconName; name: string }[] = [
-    { id: 'select', icon: 'select', name: 'Select a region' }, { id: 'merge', icon: 'merge', name: 'Merge two regions' }, { id: 'split', icon: 'split', name: 'Split a region' },
+    { id: 'select', icon: 'select', name: 'Select a region' }, { id: 'merge', icon: 'merge', name: 'Merge two regions' }, { id: 'split', icon: 'cut', name: 'Cut a region in two' },
   ]
   const looks: { id: Look; name: string; hint: string }[] = [
     { id: 'page', name: 'Page', hint: 'The page to print' }, { id: 'coloured', name: 'Coloured', hint: 'Coloured in, with numbers' },
     { id: 'finished', name: 'Finished', hint: 'Coloured in, without numbers' }, { id: 'overlay', name: 'Over photo', hint: 'The page over your image' },
   ]
-  const hint = $derived(tool === 'merge' ? (mergeFrom < 0 ? 'Click the region to keep.' : 'Now click the neighbour to join to it.') : tool === 'split' ? 'Draw a line across a region, from edge to edge.' : '')
+  const hint = $derived(tool === 'merge' ? (mergeFrom < 0 ? 'Click the region to keep.' : 'Now click the neighbour to join to it.') : tool === 'split' ? 'Draw a short line right across a region, or across the bridge between two parts.' : '')
   $effect(() => { void app.result; mergeFrom = -1; hoverRegion = -1 })
   const choose = (t: ResultTool) => { line = []; mergeFrom = -1; app.resultTool = t; app.sheet = 0 }
 
@@ -55,8 +57,11 @@
     return { has, kin, path, soft, hex: r.palette[colour].hex }
   })
 
+  /** Cuts that need another one before they separate anything */
+  const unfinished = $derived(tool === 'split' ? app.project.edits.flatMap((e) => (e.kind === 'split' && app.result?.issues.some((i) => i.id === e.id && i.soft) ? [e.line.map((q) => toArt(app.resultParams, q))] : [])) : [])
+
   const draw = $derived.by(() => {
-    const list = paths, lay = L, r = app.result, look = app.look, photo = app.preview, glow = lit, keep = mergeFrom, hov = hoverRegion, l = line
+    const list = paths, lay = L, r = app.result, look = app.look, photo = app.preview, glow = lit, keep = mergeFrom, hov = hoverRegion, l = line, halves = unfinished
     return (ctx: CanvasRenderingContext2D, k: number) => {
       if (!lay || !r) return
       const px = 1 / k
@@ -93,6 +98,7 @@
       if (hov >= 0 && !glow?.has(hov)) { outline((q) => q === hov); stroke('#0d5c5f', 1.5) }
       if (glow) { outline(glow.has); stroke('#111111', 2) }
       if (keep >= 0) { outline((q) => q === keep); stroke('#c8471f', 3) }
+      for (const cut of halves) { ctx.beginPath(); cut.forEach(([u, v], i) => (i ? ctx.lineTo(u * lay.w, v * lay.h) : ctx.moveTo(u * lay.w, v * lay.h))); stroke('#c8471f', 2) }
       if (l.length) { ctx.beginPath(); l.forEach(([u, v], i) => (i ? ctx.lineTo(u * lay.w, v * lay.h) : ctx.moveTo(u * lay.w, v * lay.h))); stroke('#c8471f', 2) }
     }
   })
@@ -105,18 +111,26 @@
       else if (q !== mergeFrom) { app.mergeRegions(mergeFrom, q); mergeFrom = -1 }
     }
   }
+  /**
+   * Which region a line is meant to cut. A short line across a thin bridge lies mostly in the regions beside it, so what
+   * counts is which region the line really divides, starting from its middle.
+   */
   function release() {
-    const l = line
+    const l = line, r = app.result
     line = []
-    if (l.length < 2 || !app.result) return
-    // The region most of the line passes through is the one to cut
-    const votes = new Map<number, number>()
-    for (let i = 1; i < l.length; i++) for (let t = 0; t < 12; t++) {
-      const q = app.regionAt([l[i - 1][0] + ((l[i][0] - l[i - 1][0]) * t) / 12, l[i - 1][1] + ((l[i][1] - l[i - 1][1]) * t) / 12])
-      if (q >= 0) votes.set(q, (votes.get(q) ?? 0) + Math.hypot(l[i][0] - l[i - 1][0], l[i][1] - l[i - 1][1]))
-    }
-    const best = [...votes].sort((a, b) => b[1] - a[1])[0]
-    if (best) app.splitRegion(best[0], l)
+    if (l.length < 2 || !r) return
+    const { width: W, height: H, regionMap: m } = r, at = l.map(([u, v]): Pt => [u * W, v * H]), cut = [...rasterLine(at, W, H)]
+    if (cut.length < 3) return
+    const mid = cut.length / 2, crossed = [...new Set(cut.map((i) => m[i]))]
+      .map((q) => ({ q, off: Math.min(...cut.flatMap((i, k) => (m[i] === q ? [Math.abs(k - mid)] : []))) })).sort((a, b) => a.off - b.off).slice(0, 10).map((c) => c.q)
+    const set = new Set(cut), divided = crossed.find((q) => splitRegion(m, W, H, q, set))
+    if (divided !== undefined) return app.splitRegion(divided, l)
+    // Right across, but the two sides still meet somewhere else: the next cut may finish it
+    const edge = (i: number) => i % W < 2 || i % W > W - 3 || i < 2 * W || i >= (H - 2) * W, end = (i: number, q: number) => m[i] !== q || edge(i)
+    const partly = crossed.find((q) => end(cut[0], q) && end(cut[cut.length - 1], q))
+    if (partly === undefined) return app.say('Nothing was cut. The line has to go right across a region, from one side to the other.')
+    app.splitRegion(partly, l)
+    if (r.regions[partly].frozen !== 'all') app.say('The two sides are still joined somewhere else. Cut there too, and they come apart.')
   }
 </script>
 

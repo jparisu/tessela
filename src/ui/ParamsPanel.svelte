@@ -1,7 +1,7 @@
 <script lang="ts">
   import { normaliseHex } from '../engine/color'
   import { baseline, FIELDS, isChanged, levelParams, SECTIONS, STYLES, type Section as Id } from '../engine/schema'
-  import type { Edit, Params } from '../engine/types'
+  import type { Area, Edit, Params } from '../engine/types'
   import Field from './Field.svelte'
   import Help from './Help.svelte'
   import Icon, { type IconName } from './Icon.svelte'
@@ -37,17 +37,18 @@
   }
 
   // ---- My changes
-  const issue = (id: string) => app.result?.issues.find((i) => i.id === id)?.message
+  const issue = (id: string) => app.result?.issues.find((i) => i.id === id)
+  const purpose = (a: Area) => (a.frozen ? 'Frozen' : a.use === 'single' ? 'One region' : a.use === 'detail' ? `Detail ${a.level ?? p.level}${a.outline ? ', fixed outline' : ''}` : 'No purpose yet')
   const is = (...k: Edit['kind'][]) => app.project.edits.filter((e) => k.includes(e.kind))
   const cropped = $derived(p.crop.w < 0.9999 || p.crop.h < 0.9999)
   const turned = $derived(p.rotate !== 0 || p.flipH || p.flipV)
-  const broken = $derived(app.result?.issues.length ?? 0)
+  const broken = $derived(app.result?.issues.filter((i) => !i.soft).length ?? 0)
   const starts: { icon: IconName; name: string; hint: string; source?: SourceTool; result?: ResultTool }[] = [
-    { icon: 'lasso', name: 'Draw a region', hint: 'Draw around something on the original. It always becomes one region.', source: 'lasso' },
-    { icon: 'more', name: 'Mark where detail matters', hint: 'Paint over a face or other important part of the original to get smaller regions there.', source: 'more' },
+    { icon: 'lasso', name: 'Mark an area', hint: 'Draw around something on the original. Then make it one region, give it its own detail level, or freeze it as it is.', source: 'lasso' },
+    { icon: 'brush', name: 'Paint detail', hint: 'Choose a detail level and paint it over a face or a busy background on the original.', source: 'brush' },
     { icon: 'select', name: 'Recolour a region', hint: 'Click a region in the result, then choose its colour.', result: 'select' },
     { icon: 'merge', name: 'Merge two regions', hint: 'Click two touching regions in the result to join them.', result: 'merge' },
-    { icon: 'split', name: 'Split a region', hint: 'Draw a line across a region in the result to cut it in two.', result: 'split' },
+    { icon: 'cut', name: 'Cut a region in two', hint: 'Draw a short line across a region in the result, or across the thin bridge between two parts. They stay apart, even with the same colour.', result: 'split' },
   ]
   function begin(s: (typeof starts)[number]) {
     if (s.source) { app.sourceTool = s.source; app.pane = 'source' }
@@ -61,16 +62,22 @@
   {/each}
 {/snippet}
 
-{#snippet stored()}<p class="stored">{app.lent ? 'Some settings came with this sample. Only those you change are kept for your next image.' : 'Remembered in this browser and used for your next image too.'}</p>{/snippet}
+{#snippet stored()}<p class="stored">{app.lent ? 'Some settings came with this ' + app.lent.from + '. Only those you change are kept for your next image.' : 'Remembered in this browser and used for your next image too.'}</p>{/snippet}
+
+{#snippet refit()}
+  {#if app.misfit}<div class="refit"><p>{app.misfit === 'crop' ? 'Regions and colours are still those of the uncropped picture.' : 'Regions keep the shapes made for the earlier page size.'}</p>
+    <button title="Makes the regions anew with your settings. Areas, frozen parts and other changes are kept." onclick={() => app.refit()}><Icon name="reset" size={14} />Recalculate for this {app.misfit === 'crop' ? 'crop' : 'size'}</button></div>{/if}
+{/snippet}
 
 {#snippet editRow(e: Edit)}
-  <li class={issue(e.id) ? 'bad' : ''}>
+  {@const no = issue(e.id)}
+  <li class={no && !no.soft ? 'bad' : ''}>
     <span>
       {#if e.kind === 'palette'}<i style:background={e.from}></i> changed to <i style:background={e.to}></i>
       {:else if e.kind === 'remove'}<i style:background={e.color}></i> removed
       {:else if e.kind === 'region'}Region coloured <i style:background={e.color}></i>
-      {:else}{e.kind === 'merge' ? 'Two regions merged' : 'Region split'}{/if}
-      {#if issue(e.id)}<small>Not applied: {issue(e.id)}</small>{/if}
+      {:else}{e.kind === 'merge' ? 'Two regions merged' : 'Region cut'}{/if}
+      {#if no}<small class={no.soft ? 'soft' : ''}>{no.soft ? '' : 'Not applied: '}{no.message}</small>{/if}
     </span>
     <button class="icon" aria-label="Undo this change" title="Undo this change" onclick={() => app.removeEdit(e.id)}><Icon name="trash" size={15} /></button>
   </li>
@@ -86,6 +93,7 @@
 <div class="scroll" role="tabpanel" id="tabpanel" aria-labelledby={`tab-${app.tab}`}>
   {#if app.tab === 'picture'}
     <p class="intro">How your image is turned into regions and colours.</p>
+    {#if app.frozenCount}<p class="cold"><Icon name="lock" size={14} /><span>{app.frozenCount === 1 ? 'One part is' : `${app.frozenCount} parts are`} frozen, and not changed by these settings. <button class="link" onclick={() => { app.tab = 'mine'; app.sections.areas = true }}>Show</button></span></p>{/if}
     {#each SECTIONS.filter((s) => s.tab === 'picture') as s (s.id)}
       <Section name={s.name} hint={s.hint} bind:open={app.sections[s.id]} changed={changed(s.id).length} onreset={() => putBack(changed(s.id))}>
         {#if s.id === 'main'}
@@ -93,7 +101,7 @@
           <div class="segments" role="group" aria-label="Style">
             {#each STYLES as s}<button aria-pressed={p.style === s.id} onclick={() => app.applyStyle(s.id)}>{s.name}</button>{/each}
           </div>
-          <p class="note">{STYLES.find((s) => s.id === p.style)!.hint}{allChanged ? app.lent ? '. Fine-tuned for this sample.' : `. Adjusted by you in ${allChanged} place${allChanged === 1 ? '' : 's'}.` : ''}</p>
+          <p class="note">{STYLES.find((s) => s.id === p.style)!.hint}{allChanged ? app.lent ? `. Fine-tuned for this ${app.lent.from}.` : `. Adjusted by you in ${allChanged} place${allChanged === 1 ? '' : 's'}.` : ''}</p>
         {/if}
         {@render list(s.id)}
         {#if s.id === 'colours'}
@@ -123,27 +131,28 @@
   {:else if app.tab === 'page'}
     <p class="intro">How the page looks when printed: size, legend, numbers and lines.</p>
     {#each SECTIONS.filter((s) => s.tab === 'page') as s (s.id)}
-      <Section name={s.name} hint={s.hint} bind:open={app.sections[s.id]} changed={changed(s.id).length} onreset={() => putBack(changed(s.id))}>{@render list(s.id)}</Section>
+      <Section name={s.name} hint={s.hint} bind:open={app.sections[s.id]} changed={changed(s.id).length} onreset={() => putBack(changed(s.id))}>{@render list(s.id)}{#if s.id === 'paper'}{@render refit()}{/if}</Section>
     {/each}
     {@render stored()}
   {:else}
     <p class="intro">What you changed by hand on this image. It is applied on top of the settings, and applied again whenever a setting changes.</p>
-    {#if broken}<p class="alertbox">{broken} change{broken === 1 ? ' no longer fits' : 's no longer fit'} the current settings and {broken === 1 ? 'was' : 'were'} skipped. Delete {broken === 1 ? 'it' : 'them'}, or go back to earlier settings.</p>{/if}
+    {#if broken}<p class="alertbox">{broken} change{broken === 1 ? ' was' : 's were'} not applied. The reason is next to {broken === 1 ? 'it' : 'each'}. </p>{/if}
+    {@render refit()}
     {#if cropped || turned}
-      <Section name="Framing" hint="Crop, rotation and flips of the original." bind:open={app.sections.framing}>
+      <Section name="Framing" hint="Crop, rotation and flips of the original. They never change your regions or colours." bind:open={app.sections.framing}>
       <ul class="list">
         {#if cropped}<li><span>Cropped</span><button class="icon" aria-label="Undo crop" title="Undo crop" onclick={() => app.patch({ crop: { x: 0, y: 0, w: 1, h: 1 } })}><Icon name="trash" size={15} /></button></li>{/if}
         {#if turned}<li><span>Rotated or flipped</span><button class="icon" aria-label="Undo rotation and flips" title="Undo" onclick={() => app.patch({ rotate: 0, flipH: false, flipV: false })}><Icon name="trash" size={15} /></button></li>{/if}
       </ul></Section>
     {/if}
-    {#if app.project.drawn.length || app.project.strokes.length}
-      <Section name="Drawn on the original" hint="Regions you drew and places you marked for more or less detail. Click a region here or on the original to move or resize it." bind:open={app.sections.drawn}>
+    {#if app.project.areas.length || app.project.strokes.length}
+      <Section name="Areas on the original" hint="Parts of the original you marked: as one region, with their own detail level, or frozen. Click one to change it." bind:open={app.sections.areas}>
       <ul class="list">
-        {#each app.project.drawn as d, i (d.id)}
-          <li class={app.drawnId === d.id ? 'on' : ''}><span><button class="link" title="Show it on the original, to move or resize it" onclick={() => { app.selectDrawn(d.id); app.pane = 'source' }}>Region {i + 1}</button></span>
-            <select aria-label={`Drawn region ${i + 1}`} value={d.mode} onchange={(e) => app.commit({ ...app.project, drawn: app.project.drawn.map((x) => (x === d ? { ...d, mode: e.currentTarget.value as 'single' } : x)) })}>
-              <option value="single">Keep as one</option><option value="border">Divide inside</option></select>
-            <button class="icon" aria-label={`Remove drawn region ${i + 1}`} title="Remove" onclick={() => app.removeDrawn(d.id)}><Icon name="trash" size={15} /></button></li>
+        {#each app.project.areas as a (a.id)}
+          {@const no = issue(a.id)}
+          <li class={[app.areaId === a.id && 'on', no && 'bad']}><span><button class="link" title="Show it on the original, to change it" onclick={() => { app.pane = a.points.length || a.covers === 'rest' ? 'source' : 'result'; app.showArea(a) }}>{app.nameOf(a)}</button>{#if no}<small>{no.message}</small>{/if}</span>
+            <em>{#if a.frozen}<Icon name="lock" size={13} />{/if}{purpose(a)}</em>
+            <button class="icon" aria-label={`Remove ${app.nameOf(a)}`} title={a.frozen ? 'Remove, and allow changes again' : 'Remove'} onclick={() => app.removeArea(a.id)}><Icon name="trash" size={15} /></button></li>
         {/each}
         {#if app.project.strokes.length}<li><span>Detail marks</span><button class="icon" aria-label="Remove detail marks" title="Remove" onclick={() => app.commit({ ...app.project, strokes: [] })}><Icon name="trash" size={15} /></button></li>{/if}
       </ul></Section>
@@ -157,7 +166,7 @@
       <li class="tip">To change, join or remove a colour, click it below the result.</li>
     </ul></Section>
     {#if app.changeCount}<button class="wide" onclick={() => app.clearChanges()}>Remove all my changes</button>{/if}
-    <p class="stored">Belongs to this image only. Opening another image starts fresh.</p>
+    <p class="stored">Belongs to this image only, and is saved with the project.</p>
   {/if}
 </div>
 
@@ -185,12 +194,18 @@
   .add input[type='text'] { flex: 1 1 110px }
   .list li { display: flex; align-items: center; gap: 6px; padding: 2px 0; border-bottom: 1px solid var(--line) }
   .list span { flex: 1 }
-  .list select { width: auto }
   .list i { display: inline-block; width: 16px; height: 16px; border-radius: 4px; border: 1px solid var(--soft); vertical-align: -3px }
   .link { border: 0; background: transparent; padding: 0; min-height: 30px; text-decoration: underline; text-underline-offset: 3px }
+  .list em { font-style: normal; color: var(--soft); font-size: 12.5px; display: flex; align-items: center; gap: 4px }
   .list .on { background: color-mix(in srgb, var(--focus) 12%, transparent); padding-left: 8px }
   .list small { display: block; color: var(--warn) }
+  .list small.soft { color: var(--soft) }
   .list .bad { background: color-mix(in srgb, var(--warn) 9%, transparent); padding-left: 8px }
+  .cold { display: flex; gap: 8px; align-items: baseline; font-size: 13px; background: color-mix(in srgb, #4aa3dc 16%, transparent); border-radius: 7px; padding: 5px 10px; margin-bottom: 10px }
+  .cold .link { min-height: 0 }
+  .refit { display: grid; gap: 7px; justify-items: start; background: color-mix(in srgb, var(--focus) 9%, transparent); border-radius: 7px; padding: 9px 11px; margin: 10px 0 }
+  .refit p { font-size: 13px }
+  .refit button { display: flex; align-items: center; gap: 7px }
   .alertbox { color: var(--warn); font-weight: 600; margin-bottom: 6px }
   .wide { width: 100%; margin-top: 10px }
   .starts li { display: flex; align-items: center; gap: 8px; margin-top: 6px }

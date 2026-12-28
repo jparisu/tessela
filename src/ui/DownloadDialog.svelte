@@ -55,11 +55,11 @@
     versions.splice(i + 1, 0, { id: newId(), on: true, name: v.name + ' copy', format: v.format, changes: $state.snapshot(v.changes) as Partial<Params> })
   }
 
-  const convert = async (project: typeof app.project, base: Params) => (await app.engine.send({ type: 'run', project, base, preview: false, draft: false })).result!
+  const convert = async (project: typeof app.project) => (await app.engine.send({ type: 'run', project, preview: false, draft: false })).result!
   /** The four pages. Numbers are placed even when the page on screen has none. */
   async function makePack() {
     const project = app.project, params = { ...project.params, numbers: true }
-    return { params, pages: buildPack(await convert({ ...project, params }, project.params), params, app.image!) }
+    return { params, pages: buildPack(await convert({ ...project, params }), params, app.image!) }
   }
   let pack = $state.raw<Awaited<ReturnType<typeof makePack>> | null>(null)
   $effect(() => {
@@ -85,10 +85,10 @@
 
   async function make(): Promise<File[]> {
     // Snapshot first, so the files match what was on screen when the button was pressed
-    const project = app.project, base = project.params, image = app.image!
+    const project = app.project, image = app.image!
     if (mode === 'asis') {
       const params = { ...asIs }
-      return blobs(clean(image.name), buildPages(await convert({ ...project, params }, base), params, image).pages, format, params, legendName)
+      return blobs(clean(image.name), buildPages(await convert({ ...project, params }), params, image).pages, format, params, legendName)
     }
     if (mode === 'pack') {
       const { pages, params } = pack ?? await makePack()
@@ -97,11 +97,11 @@
     const files: File[] = [], names = new Set<string>(), list = $state.snapshot(chosen) as Version[]
     for (const [i, v] of list.entries()) {
       working = `Making ${i + 1} of ${list.length}…`
-      const params = { ...base, ...v.changes }
+      const params = { ...project.params, ...v.changes }
       let stem = clean(`${image.name} - ${v.name.trim() || 'version'}`)
       while (names.has(stem + v.format)) stem += ' 2'
       names.add(stem + v.format)
-      files.push(...await blobs(stem, buildPages(await convert({ ...project, params }, base), params, image).pages, v.format, params, legendName))
+      files.push(...await blobs(stem, buildPages(await convert({ ...project, params }), params, image).pages, v.format, params, legendName))
     }
     return files
   }

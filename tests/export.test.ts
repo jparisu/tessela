@@ -80,7 +80,7 @@ describe('pages', () => {
   it('a version on other paper keeps the same regions', () => {
     const pl = new Pipeline(), main = project({ minArea: 40 })
     pl.setImage(noisy())
-    const a = pl.run(main), b = pl.run({ ...main, params: { ...main.params, paper: 'p10' } }, main.params)
+    const a = pl.run(main), b = pl.run({ ...main, params: { ...main.params, paper: 'p10' } })
     expect(b.regions.length).toBe(a.regions.length)
   })
 })

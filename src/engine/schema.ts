@@ -3,7 +3,8 @@ import type { Params, Style } from './types'
 
 export const DEFAULTS: Params = {
   style: 'standard', level: 50,
-  rotate: 0, flipH: false, flipV: false, crop: { x: 0, y: 0, w: 1, h: 1 }, brightness: 0, contrast: 0, saturation: 0, resolution: 1000,
+  rotate: 0, flipH: false, flipV: false, crop: { x: 0, y: 0, w: 1, h: 1 },
+  basis: { crop: { x: 0, y: 0, w: 1, h: 1 }, paper: 'image', paperW: 210, paperH: 297, margin: 10 }, brightness: 0, contrast: 0, saturation: 0, resolution: 1000,
   method: 'edges', detail: 55, smoothing: 35, edgeScale: 1, smallShapes: 60, minArea: 16, minWidth: 2.5, trimThin: 45,
   maxColors: 14, minColorDistance: 8, distinctive: 60, colorMode: 'auto', lockedColors: [],
   lines: true, lineColor: '#4a4a4a', lineWidth: 0.25, lineStyle: 'solid', outlineSmooth: 45, frame: true,
@@ -29,13 +30,22 @@ export function levelParams(level: number): Pick<Params, (typeof LEVEL_KEYS)[num
   })) as ReturnType<typeof levelParams>
 }
 
+/**
+ * The settings a part of the picture has at its own detail level. Fine-tuning done on top of the main level counts
+ * here too, so an area at the main level looks exactly like the rest.
+ */
+export function localParams(p: Params, level: number): Pick<Params, 'detail' | 'smoothing' | 'minArea' | 'minWidth'> {
+  const a = levelParams(p.level), b = levelParams(level), within = (v: number) => Math.min(100, Math.max(0, v))
+  return { detail: within(p.detail + b.detail - a.detail), smoothing: within(p.smoothing + b.smoothing - a.smoothing), minArea: (p.minArea * b.minArea) / a.minArea, minWidth: (p.minWidth * b.minWidth) / a.minWidth }
+}
+
 export const STYLES: { id: Style; name: string; hint: string; params: Partial<Params> }[] = [
   { id: 'kids', name: 'Kids', hint: 'Big shapes, few colours, thick lines, large numbers', params: { level: 20, maxColors: 8, minColorDistance: 10, lineWidth: 0.6, numberSize: 5, numberMin: 2.8, numberRepeat: 80, numberBridge: 5 } },
   { id: 'standard', name: 'Standard', hint: 'Balanced, comfortable with pencils', params: { level: 50 } },
   { id: 'detailed', name: 'Detailed', hint: 'Many small regions, for patient adults', params: { level: 80, maxColors: 28, minColorDistance: 5, lineWidth: 0.18, numberSize: 2, numberMin: 1.1, numberRepeat: 45, numberBridge: 1.8 } },
 ]
 /** Settings that belong to one image rather than to the person's preferences */
-export const IMAGE_KEYS = ['crop', 'rotate', 'flipH', 'flipV'] as const
+export const IMAGE_KEYS = ['crop', 'rotate', 'flipH', 'flipV', 'basis'] as const
 
 /** Every setting as the style defines it, before the person changed anything. */
 export function styleParams(style: Style): Params {
@@ -46,7 +56,7 @@ export function styleParams(style: Style): Params {
 export const baseline = (p: Params): Params => ({ ...styleParams(p.style), ...levelParams(p.level) })
 export const isChanged = (p: Params, k: keyof Params) => JSON.stringify(p[k]) !== JSON.stringify(baseline(p)[k])
 
-export type Key = Exclude<keyof Params, 'crop' | 'lockedColors' | 'style'>
+export type Key = Exclude<keyof Params, 'crop' | 'basis' | 'lockedColors' | 'style'>
 export type Section = 'main' | 'regions' | 'colours' | 'image' | 'lines' | 'numbers' | 'paper'
 export const SECTIONS: { id: Section; tab: 'picture' | 'page'; name: string; hint: string }[] = [
   { id: 'main', tab: 'picture', name: 'Style and detail', hint: 'The settings that matter most. The sections below are only for fine-tuning.' },

@@ -3,6 +3,10 @@ export type Pt = [number, number]
 
 export type Method = 'edges' | 'smooth-kmeans' | 'meanshift' | 'kmeans'
 
+export interface Rect { x: number; y: number; w: number; h: number }
+/** The part of the image that is converted, and the page on which "3 mm" is measured */
+export interface Basis { crop: Rect; paper: string; paperW: number; paperH: number; margin: number }
+
 export type Style = 'kids' | 'standard' | 'detailed'
 
 export interface Params {
@@ -14,7 +18,10 @@ export interface Params {
   rotate: 0 | 90 | 180 | 270
   flipH: boolean
   flipV: boolean
-  crop: { x: number; y: number; w: number; h: number }
+  /** The part on show. Like the rotation and flips it frames a finished conversion, and never changes it */
+  crop: Rect
+  /** What the conversion was made for. Follows the crop and the page only when asked to */
+  basis: Basis
   brightness: number
   contrast: number
   saturation: number
@@ -64,19 +71,44 @@ export interface Params {
   pngScale: number
 }
 
-/** A region the user drew on the source image. */
-export interface DrawnRegion {
+/** A part of the image the user marked, and what it is for. */
+export interface Area {
   id: string
+  /** The outline drawn; empty for the rest of the picture and for a region frozen from the result */
   points: Pt[]
-  /** 'single' = exactly one region; 'border' = only the outline is fixed, the inside is divided as usual. */
-  mode: 'single' | 'border'
+  /** Which side of the outline is meant. 'rest' is everything no outline goes around */
+  covers: 'inside' | 'outside' | 'rest'
+  /** 'none' only marks the place; 'single' makes it one region; 'detail' gives it its own detail level */
+  use: 'none' | 'single' | 'detail'
+  /** Detail level inside, on the scale of the main one. null = the same as the rest */
+  level: number | null
+  /** With 'detail': no region may cross the outline */
+  outline: boolean
+  /** Regions and colours that no setting or tool may change */
+  frozen?: Frozen
+}
+
+/** The regions of a part of the picture, exactly as they were. */
+export interface Frozen {
+  id: string
+  /** Size of the conversion it was taken from, and the part of the image that covered */
+  w: number
+  h: number
+  crop: Rect
+  /** Region at each pixel: see engine/frozen.ts */
+  runs: string
+  /** Colour of each region, and whether the user chose it by hand */
+  colors: { hex: string; origin: PaletteEntry['origin'] }[]
+  /** Changes that were already made when it was taken, and so are part of it */
+  done: string[]
 }
 
 /** A detail-brush stroke. Radius is a fraction of the original image's longer side. */
 export interface Stroke {
   points: Pt[]
   radius: number
-  kind: 'more' | 'less' | 'erase'
+  /** Detail level it paints; null erases earlier strokes */
+  level: number | null
 }
 
 /** Sample points spread over a region: enough to find the same place again after the regions change. */
@@ -95,7 +127,7 @@ export type Edit =
 
 export interface Project {
   params: Params
-  drawn: DrawnRegion[]
+  areas: Area[]
   strokes: Stroke[]
   edits: Edit[]
 }
@@ -105,7 +137,14 @@ export interface RegionInfo {
   area: number
   /** Arc indexes; bitwise-NOT when the arc is walked backwards. One array per closed ring. */
   rings: number[][]
+  /** Belongs to an area with a drawn outline */
   drawn: boolean
+  /** How much of it is frozen */
+  frozen: 'no' | 'part' | 'all'
+  /** Ids of the frozen parts it belongs to */
+  frozenBy: string[]
+  /** Its number in {@link Result.full} */
+  id: number
 }
 
 export interface Arc {
@@ -137,16 +176,27 @@ export interface PaletteEntry {
   joined?: boolean
 }
 
+export interface Issue {
+  id: string
+  message: string
+  /** Applied where possible, or waiting for something: worth telling, not a problem */
+  soft?: boolean
+}
+
 export interface Result {
   width: number
   height: number
   regionMap: Int32Array
+  /** The conversion before it was cropped and turned; the same object as regionMap when it was not */
+  full: { width: number; height: number; map: Int32Array }
+  /** 1 where the picture is frozen */
+  frozen: Uint8Array | null
   regions: RegionInfo[]
   palette: PaletteEntry[]
   arcs: Arc[]
   labels: Label[]
-  /** Edits that could not be re-applied */
-  issues: { id: string; message: string }[]
+  /** Changes that could not be re-applied, or only in part */
+  issues: Issue[]
   /** Regions with no number because nothing legible fits */
   unlabelled: number
   timings: Record<string, number>

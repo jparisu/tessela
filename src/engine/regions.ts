@@ -198,15 +198,16 @@ export interface MergeTree { n: number; p: Int32Array; q: Int32Array; cost: Floa
 /**
  * Merge the most similar neighbours first, all the way down, and remember the order.
  * The detail slider then only chooses where to stop, so moving it does not repeat this work.
+ * `weight` (summed over each piece's pixels) makes merging dearer or cheaper in some places.
  */
-export function buildMergeTree(gr: Graph, smallShapes: number, detail: Float32Array | null): MergeTree {
+export function buildMergeTree(gr: Graph, smallShapes: number, weight: Float32Array | null): MergeTree {
   // Low exponent: a small area with strong contrast (an eye, a button) survives longer.
   const alpha = 0.5 - 0.35 * (smallShapes / 100)
   const cost = (e: number) => {
     const p = gr.a[e], q = gr.b[e]
     const edge = 0.35 + gr.grad[e] / gr.len[e] / 8
     let c = gr.dist(p, q) * Math.min(gr.area[p], gr.area[q]) ** alpha * edge
-    if (detail) c *= Math.max(detail[p] / gr.area[p], detail[q] / gr.area[q]) ** 2
+    if (weight) c *= Math.max(weight[p] / gr.area[p], weight[q] / gr.area[q])
     return c
   }
   const heap = new Heap()
@@ -220,18 +221,28 @@ export function buildMergeTree(gr: Graph, smallShapes: number, detail: Float32Ar
     if (c > k * 1.001 + 1e-9) { heap.push(c, e); continue }
     let p = gr.a[e], q = gr.b[e]
     if (gr.adj[p].size > gr.adj[q].size) [p, q] = [q, p]
-    if (detail) detail[q] += detail[p]
+    if (weight) weight[q] += weight[p]
     gr.merge(p, q)
     P.push(p); Q.push(q); C.push(k)
   }
   return { n: gr.n, p: Int32Array.from(P), q: Int32Array.from(Q), cost: Float32Array.from(C) }
 }
 
-/** Stop merging at `target` regions, or sooner if everything left is clearly different. */
-export function cutTree(t: MergeTree, target: number, noise: number): Int32Array {
+/** What the last merge cost on the way down to `target` regions. Differences below `noise` are merged regardless. */
+export function priceOf(t: MergeTree, target: number, noise: number): number {
+  let most = noise
+  for (let i = 0; i < t.n - target && i < t.cost.length; i++) if (t.cost[i] > most) most = t.cost[i]
+  return most
+}
+
+/**
+ * Do every merge up to this price. A price and not a number of regions decides, so that a place with more or less
+ * detail does not take regions from, or give them to, the rest of the picture.
+ */
+export function cutTree(t: MergeTree, price: number): Int32Array {
   const parent = Int32Array.from({ length: t.n }, (_, i) => i)
   for (let i = 0; i < t.p.length; i++) {
-    if (t.n - i <= target && t.cost[i] > noise) break
+    if (t.cost[i] > price) break
     parent[t.p[i]] = t.q[i]
   }
   return resolve(parent)

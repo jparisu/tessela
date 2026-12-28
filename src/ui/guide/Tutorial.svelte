@@ -7,12 +7,12 @@
 {#snippet shot(name: string, alt: string)}{#if picture(name)}<figure><img src={picture(name)} {alt} loading="lazy" /></figure>{/if}{/snippet}
 
 <h2>From a photo to a page you can colour</h2>
-<p class="lead">Seven steps, about five minutes. Only the first and the last are needed; the rest make the page better.</p>
+<p class="lead">Nine steps, about ten minutes. Only opening and downloading are needed; the rest make the page better.</p>
 <p>Follow along with your own picture or with a sample. You can come back to this guide at any time: your work stays as you left it.</p>
 <p><button class="primary" onclick={sample}>Open the Colosseum sample</button></p>
 
 <h3>1. Open an image</h3>
-<p>Drop a picture on the page, paste one, or press <strong>Choose an image</strong>. JPG, PNG and WebP all work. The picture never leaves your device.</p>
+<p>Drop a picture on the page, paste one, or press <strong>Choose a file</strong>. JPG, PNG and WebP all work. The picture never leaves your device.</p>
 <p>The best pictures have clear shapes and good light: a face close up, an animal, a building, a drawing. Crowds, and photos full of tiny leaves, give many small regions.</p>
 {@render shot('tutorial-1', 'The start screen, with a button to choose an image and three samples')}
 
@@ -42,24 +42,41 @@
 {@render shot('tutorial-4', 'A selected region with the choices for its colour')}
 
 <h3>5. Improve the parts that matter</h3>
-<p>The app does not know that a face matters more than a wall. You can tell it, with the tools above the original:</p>
+<p>The app does not know that a face matters more than a wall. Mark an area with the tools above the original: freehand, point by point, or as a rectangle or ellipse. Then choose what it is for:</p>
 <ul>
-  <li><strong>Draw a region</strong> around something, freehand or as a polygon, rectangle or ellipse. It becomes exactly one region. Afterwards, drag it to move it and drag its handles to resize it. Hold <kbd>Shift</kbd> while drawing for a perfect circle or square, and use the arrow keys to move it by a pixel.</li>
-  <li><strong>More detail</strong> and <strong>less detail</strong> are brushes. Paint over eyes to keep them, or over a busy background to calm it.</li>
-  <li><strong>Crop, rotate and flip</strong> frame the picture.</li>
+  <li><strong>One region</strong>: all of it becomes a single region.</li>
+  <li><strong>Own detail</strong>: a detail level of its own, on the same scale as the picture. Higher keeps small things, such as eyes. Lower calms a busy background.</li>
+  <li><strong>Freeze</strong>: its regions and colours stay exactly as they are now.</li>
 </ul>
-<p>On the result, you can <strong>merge</strong> two neighbours or <strong>split</strong> a region with a line. Every change is listed under <strong>My changes</strong>. <kbd>Ctrl</kbd> + <kbd>Z</kbd> undoes the last one.</p>
-{@render shot('tutorial-5', 'An ellipse drawn on the original, with handles to resize it')}
+<p><strong>Invert</strong> uses everything outside the shape instead. The button <strong>The rest</strong>, beside the drawing tools, selects whatever none of your areas covers. So you can give a face 90, the clothes 60 and the rest 20.</p>
+<p>The <strong>detail brush</strong> does the same by painting: choose its detail level, then paint. An area can be moved and resized with its handles, and with the arrow keys. Hold <kbd>Shift</kbd> while drawing for a perfect circle or square.</p>
+{@render shot('tutorial-5', 'An area with its own detail level, and the card to change it')}
+<p>Some things are easier on the result:</p>
+<ul>
+  <li><strong>Merge</strong> two neighbours: click one, then the other.</li>
+  <li><strong>Cut</strong> a region in two with a short line. This also works across a thin bridge that joins two parts. They stay apart, even with the same colour, until you merge them.</li>
+</ul>
+<p>Every change is listed under <strong>My changes</strong>. <kbd>Ctrl</kbd> + <kbd>Z</kbd> undoes the last one.</p>
 
-<h3>6. Set up the page</h3>
+<h3>6. Freeze what is finished</h3>
+<p>Happy with one part, but not with the rest? Freeze that part: mark it as an area and press <strong>Freeze</strong>, or click a single region in the result and press <strong>Freeze</strong> there. Then change any setting. The frozen part, hatched on the original, does not change.</p>
+<p>If you try to recolour, merge or cut something frozen, the app tells you and leaves it alone. <strong>Unfreeze</strong> lifts the protection.</p>
+{@render shot('tutorial-6', 'A frozen area, hatched on the original')}
+
+<h3>7. Set up the page</h3>
+<p><strong>Crop, rotate and flip</strong> are above the original. They only frame the page: your regions and colours stay as they are. After a crop you can press <strong>Recalculate for this crop</strong> to use all detail and all colours for the part that is left.</p>
 <p>Open the <strong>Page</strong> tab.</p>
 <ul>
-  <li><SettingLink to="paper" />: the size of your image, or a paper such as A4, A3 or a photo format. Choose it early, since region sizes are measured on it.</li>
+  <li><SettingLink to="paper" />: the size of your image, or a paper such as A4, A3 or a photo format. The regions stay the same when you change it. Press <strong>Recalculate</strong> to make them anew for that size.</li>
   <li><SettingLink to="legend" />: the list of numbers and colours, below the picture or on its own page.</li>
   <li><SettingLink to="numberSize" /> and <SettingLink to="lineWidth" />: larger for children, smaller for fine work.</li>
 </ul>
 
-<h3>7. Download and print</h3>
+<h3>8. Save your project</h3>
+<p>Press <strong>Save project</strong> (<kbd>Ctrl</kbd> + <kbd>S</kbd>) to get one file with your image, all settings and all your changes. Use <strong>Open</strong> to continue later, also on another computer.</p>
+<p>Besides, this browser keeps every picture you have changed. You find them on the start screen, which opens when you click the Tessela logo. They are lost if you clear the browser's data, so save a file of anything you care about.</p>
+
+<h3>9. Download and print</h3>
 <p>Press <strong>Download</strong> and choose what you want:</p>
 <ul>
   <li><strong>As it is</strong>: one file with the result as you see it. PDF is best for printing.</li>
@@ -72,8 +89,9 @@
 <h3>If something looks wrong</h3>
 <ul>
   <li><strong>Too many tiny regions.</strong> Raise <SettingLink to="minArea" /> or <SettingLink to="minWidth" />, or choose a larger paper.</li>
-  <li><strong>Something important vanished.</strong> Paint over it with "More detail", or draw a region around it.</li>
+  <li><strong>Something important vanished.</strong> Paint over it with the detail brush at a high level, or draw an area around it and choose "One region".</li>
   <li><strong>Two things run together.</strong> Raise <SettingLink to="maxColors" /> or lower <SettingLink to="minColorDistance" />. If they are dark, raise <SettingLink to="brightness" />.</li>
+  <li><strong>Changing one part spoils another.</strong> Freeze the part that is finished.</li>
   <li><strong>Two pencils look the same.</strong> Raise <SettingLink to="minColorDistance" />, or join the two colours.</li>
   <li><strong>Lines look wobbly or stepped.</strong> Raise <SettingLink to="outlineSmooth" />.</li>
 </ul>

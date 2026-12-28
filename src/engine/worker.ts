@@ -1,12 +1,13 @@
 import { Pipeline } from './pipeline'
 import type { RGBA } from './prepare'
-import type { Params, Project, Result } from './types'
+import type { Frozen, Params, Project, Pt, Result } from './types'
 
 export type Request =
   | { id: number; type: 'image'; image: RGBA }
-  | { id: number; type: 'run'; project: Project; base?: Params; preview: boolean; draft: boolean }
+  | { id: number; type: 'run'; project: Project; preview: boolean; draft: boolean }
   | { id: number; type: 'preview'; params: Params }
-export type Reply = { id: number; ok: true; result?: Result; preview?: RGBA } | { id: number; ok: false; error: string }
+  | { id: number; type: 'freeze'; project: Project; what: { area: string } | { at: Pt } | 'all'; as: string }
+export type Reply = { id: number; ok: true; result?: Result; preview?: RGBA; frozen?: Frozen | null } | { id: number; ok: false; error: string }
 
 const pipeline = new Pipeline()
 /** Smaller working copy used while a slider moves, with its own cache */
@@ -21,10 +22,11 @@ self.onmessage = (e: MessageEvent<Request>) => {
       pipeline.setImage(m.image); draft.setImage(m.image)
       reply = { id: m.id, ok: true }
     } else if (m.type === 'preview') reply = { id: m.id, ok: true, preview: draft.prepared(m.params) }
+    else if (m.type === 'freeze') reply = { id: m.id, ok: true, frozen: pipeline.freeze(m.project, m.what, m.as) }
     else {
       const pl = m.draft ? draft : pipeline
       const project = m.draft ? { ...m.project, params: { ...m.project.params, resolution: Math.min(DRAFT_SIZE, m.project.params.resolution) } } : m.project
-      const result = pl.run(project, m.base)
+      const result = pl.run(project)
       reply = { id: m.id, ok: true, result, preview: m.preview ? pl.prepared(project.params) : undefined }
     }
   } catch (err) {

@@ -40,7 +40,8 @@
   <li>the strength of the edge along their shared border,</li>
   <li>the size of the smaller one, as much as "Keep small shapes" allows.</li>
 </ul>
-<p>Pieces under a "more detail" mark cost more, those under "less detail" cost less. The app records the whole order of merging, down to the last region. The number of regions only decides where to stop in that list, so that slider answers at once.</p>
+<p>The app records the whole order of merging, down to the last region. The number of regions only decides where to stop in that list, so that slider answers at once.</p>
+<p>Areas and brush marks with their own detail level are converted a second time, with the settings that belong to that level, and set into the picture. Where to stop merging is decided by the rest of the picture alone. So more detail in one place never costs detail in another.</p>
 {@render pic('step-5-merged', 'About 900 areas left. The tiny ones go in the clean-up')}
 {@render settings('merge')}
 
@@ -63,12 +64,15 @@
   <li>Regions that are too small or too narrow join a neighbour, smallest first. They choose the one with a long shared border and a similar colour. To find the width, an exact <strong>distance transform</strong> gives every pixel its distance to the nearest border; the largest value is the radius of the biggest circle that fits inside.</li>
   <li>Thin tails are cut. Only parts close to where a circle of the trim size fits are kept; the rest goes to the neighbours.</li>
 </ol>
-<p>If you drew regions, tiny pockets and thin rings beside them are also handed to what surrounds them.</p>
+<p>If you marked areas that keep their outline, tiny pockets and thin rings beside them are also handed to what surrounds them.</p>
 {@render pic('step-7-clean', 'About 200 regions, each one large enough for a pencil')}
 {@render settings('clean')}
 
 {@render head('edits', '7. Apply your changes')}
-<p>Recoloured, merged and split regions, and changed, joined or removed colours are applied last, on top of the automatic result. The app remembers the <em>place</em> you changed as points on the original image, not a region number. When a setting changes and the regions are new, each change is matched to the region that now covers that place. If none fits, the change is skipped and marked under "My changes".</p>
+<p>Recoloured, merged and cut regions, and changed, joined or removed colours are applied last, on top of the automatic result. The app remembers the <em>place</em> you changed as points on the original image, not a region number. When a setting changes and the regions are new, each change is matched to the region that now covers that place. If none fits, the change is skipped and marked under "My changes".</p>
+<p>Two touching regions of the same colour normally become one. Those you <strong>cut</strong> are remembered as separate and stay apart until you merge them.</p>
+<p>A <strong>frozen</strong> part is a copy of the finished regions and colours, laid over every later conversion. Regions that lie mostly inside the area are kept whole; of the others, the part inside is kept. When a new automatic colour is almost the same as a frozen one, the frozen one is used, so you do not need two nearly equal pencils.</p>
+<p>Crop, rotation, flips and page size come after all this. They only frame the finished regions.</p>
 
 {@render head('outlines', '8. Draw the outlines')}
 <p>Each border between two regions is traced once and shared by both, so no line is drawn twice and no gap can open. The pixel steps are then smoothed with a method after <strong>Taubin</strong>: a smoothing pass followed by a partial push back, so shapes keep their size. Points where three regions meet stay fixed. Finally, <strong>Ramer–Douglas–Peucker</strong> removes points that lie almost on a straight line, which keeps files small.</p>

@@ -12,7 +12,7 @@ export interface PaletteOptions {
   minWeight: number
 }
 /** `lab` decides which regions get the colour; `hex` is what is printed. They differ only for some forced colours. */
-export interface Swatch { lab: Lab; hex: string; locked: boolean }
+export interface Swatch { lab: Lab; hex: string; locked: boolean; /** Only frozen parts use it */ cold?: boolean }
 
 const d2 = (l: ArrayLike<number>, i: number, c: Lab) => (l[i * 3] - c[0]) ** 2 + (l[i * 3 + 1] - c[1]) ** 2 + (l[i * 3 + 2] - c[2]) ** 2
 
@@ -134,7 +134,7 @@ function best(lab: ArrayLike<number>, w: Float64Array, box: Swatch[], max: numbe
 
 export function nearest(cs: Swatch[], l: Lab): number {
   let b = 0, bd = Infinity
-  for (let k = 0; k < cs.length; k++) { const d = d2(l, 0, cs[k].lab); if (d < bd) { bd = d; b = k } }
+  for (let k = 0; k < cs.length; k++) { const d = cs[k].cold ? Infinity : d2(l, 0, cs[k].lab); if (d < bd) { bd = d; b = k } }
   return b
 }
 
@@ -174,6 +174,22 @@ export function protectBorders(cs: Swatch[], lab: ArrayLike<number>, area: Array
     cs = next.cs; now = next.r
   }
   return cs
+}
+
+/**
+ * A small drift between runs must not leave two nearly equal colours, one inside a frozen part and one outside it:
+ * the closest automatic colour is then printed like the frozen one.
+ */
+export function followFrozen(cs: Swatch[], frozen: string[], minDistance: number): Swatch[] {
+  const out = cs.map((c) => ({ ...c }))
+  for (const hex of frozen) {
+    if (out.some((c) => c.hex === hex)) continue
+    const lab = hexToLab(hex)
+    let b: Swatch | null = null, bd = Math.max(minDistance, 5)
+    for (const c of out) { const d = c.locked || frozen.includes(c.hex) ? Infinity : deltaE(c.lab, lab); if (d < bd) { bd = d; b = c } }
+    if (b) b.hex = hex
+  }
+  return out
 }
 
 /** Forced means used: a locked colour that no region would get takes over the automatic colour closest to it. */

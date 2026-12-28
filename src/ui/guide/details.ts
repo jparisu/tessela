@@ -22,7 +22,7 @@ export const DETAILS: Record<Exclude<Key, 'rotate' | 'flipH' | 'flipV' | 'colorM
     pictures: [{ src: 'colors-6', name: '6' }, { src: 'colors-14', name: '14' }, { src: 'colors-28', name: '28' }] },
 
   detail: { step: 'merge', more: 'Sets the number of areas aimed at before the clean-up: about 30 at 0, 300 at 50 and 3000 at 100. The final count is much lower, since the clean-up then joins everything too small to colour. If raising it changes nothing, lower "Smallest region" and "Narrowest region".' },
-  minArea: { step: 'clean', more: 'The strongest control over how hard a page is to colour. Measured on paper, so the same value gives more regions on A3 than on A5.',
+  minArea: { step: 'clean', more: 'The strongest control over how hard a page is to colour. Measured on paper: a picture made for A3 gets more regions than one made for A5.',
     pictures: [{ src: 'area-16', name: '16 mm²' }, { src: 'area-60', name: '60 mm²' }, { src: 'area-200', name: '200 mm²' }] },
   method: { step: 'divide', more: '"Follow edges" puts borders on real edges and is the only one that looks at shape first. "Smooth, then group colours" gives flatter, poster-like areas. "Mean shift" is softer and slower. "Group colours only" skips smoothing: good for flat drawings, ragged on photos. All other settings mean the same with every method.',
     pictures: [{ src: 'method-edges', name: 'Follow edges' }, { src: 'method-smooth-kmeans', name: 'Smooth, then group' }, { src: 'method-meanshift', name: 'Mean shift' }, { src: 'method-kmeans', name: 'Group colours only' }] },
@@ -58,11 +58,11 @@ export const DETAILS: Record<Exclude<Key, 'rotate' | 'flipH' | 'flipV' | 'colorM
   numberBridge: { step: 'numbers', more: 'Imagine two rooms joined by a corridor: with a value wider than the corridor, both rooms get a number, so nobody has to follow the shape to find out its colour. 0 turns this off.' },
   tinyRegions: { step: 'numbers', more: '"Beside, with a line" puts the number next to the region with a thin line to it. "Shrink" keeps it inside, however small. "Leave it out" gives the cleanest page, but you then have to guess those colours.' },
 
-  paper: { step: 'page', more: 'A larger paper keeps more regions, because each one has more millimetres. For "Same as the image", sizes are measured as if the picture filled an A4 page.' },
+  paper: { step: 'page', more: 'Changing it keeps the regions you have. After "Recalculate", a larger paper gives more regions, because each one has more millimetres. For "Same as the image", sizes are measured as if the picture filled an A4 page.' },
   paperW: { step: 'page', more: 'The orientation setting decides which side ends up horizontal.' },
   paperH: { step: 'page', more: 'The orientation setting decides which side ends up horizontal.' },
   orientation: { step: 'page', more: '"Match the image" uses landscape for wide pictures and portrait for tall ones.' },
-  margin: { step: 'page', more: 'A larger margin makes the picture smaller, so some small regions may join their neighbours.' },
+  margin: { step: 'page', more: 'A larger margin makes the picture on the page smaller. The regions stay the same.' },
   legend: { step: 'page', more: 'Showing or hiding it never changes the regions. "Advanced download" always adds a legend page, whatever you choose here.' },
   fill: { step: 'page', more: 'Tinted pages are friendly for small children, who then hardly need the numbers. To only look at the colours, use the views above the result instead.' },
   tint: { step: 'page', more: 'How much of the real colour is mixed into white. Above 40 the pencil no longer stands out.' },

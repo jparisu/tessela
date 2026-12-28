@@ -7,6 +7,8 @@
   import ResultPane from './ResultPane.svelte'
   import SourcePane from './SourcePane.svelte'
   import { drawnSample, loadSample, SAMPLES } from './client'
+  import { pngNow } from '../export/writers'
+  import { isProject } from './projects'
   import type { Params } from '../engine/types'
   import { app } from './state.svelte'
 
@@ -24,13 +26,13 @@
   $effect(() => { if (guide !== null) app.deselect() })
   const leaveGuide = () => { if (guide !== null) location.hash = '' }
 
-  const take = (f?: File | null) => { if (f) { leaveGuide(); void app.open(f, f.name) } }
+  const take = async (f?: File | null) => { if (!f) return; leaveGuide(); if (await isProject(f)) await app.openProject(f); else await app.open(f, f.name) }
   // The balloon is drawn by the app; the rest come from src/samples
   const balloon = drawnSample()
   const thumb = document.createElement('canvas')
   thumb.width = 320; thumb.height = 240
   thumb.getContext('2d')!.drawImage(balloon, 0, 0, 320, 240)
-  const samples: { name: string; thumb: string; settings?: Partial<Params>; get: () => Promise<HTMLImageElement | HTMLCanvasElement> }[] = [{ name: 'Balloon', thumb: thumb.toDataURL('image/jpeg', 0.85), get: async () => balloon },
+  const samples: { name: string; thumb: string; settings?: Partial<Params>; get: () => Promise<Blob> }[] = [{ name: 'Balloon', thumb: thumb.toDataURL('image/jpeg', 0.85), get: async () => pngNow(balloon) },
     ...SAMPLES.map((s) => ({ name: s.name, thumb: s.url, settings: s.settings, get: () => loadSample(s.url) }))]
   async function sample(s: (typeof samples)[number]) { leaveGuide(); try { await app.open(await s.get(), s.name, s.settings) } catch (e) { app.fail(e) } }
 
@@ -47,9 +49,19 @@
       if (k === 'z') { e.preventDefault(); if (e.shiftKey) app.redo(); else app.undo() }
       if (k === 'y') { e.preventDefault(); app.redo() }
       if (k === 'o') { e.preventDefault(); picker.click() }
+      if (k === 's') { e.preventDefault(); void saveProject() }
     }
   }
-  function drop(e: DragEvent) { e.preventDefault(); over = false; take(e.dataTransfer?.files[0]) }
+  let saving = $state(false)
+  async function saveProject() {
+    if (!app.result || saving) return
+    saving = true
+    try { const f = await app.projectFile(); await save(f.name, f.data); app.say(`Saved as "${f.name}". Open that file here to continue, on any computer.`) } catch (e) { app.fail(e) } finally { saving = false }
+  }
+  void app.listRecent()
+  const when = (t: number) => new Date(t).toLocaleDateString('en', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+  let allRecent = $state(false)
+  function drop(e: DragEvent) { e.preventDefault(); over = false; void take(e.dataTransfer?.files[0]) }
   function pasteImage(e: ClipboardEvent) { const f = [...(e.clipboardData?.files ?? [])].find((x) => x.type.startsWith('image/')); if (f) take(f) }
 
   /** Splitters: drag with the pointer or use the arrow keys */
@@ -84,17 +96,18 @@
   }
   $effect(() => {
     if (!app.message || app.message.error) return
-    const t = setTimeout(() => (app.message = null), 4200)
+    const t = setTimeout(() => (app.message = null), app.message.action ? 15000 : 3000 + app.message.text.length * 45)
     return () => clearTimeout(t)
   })
 </script>
 
+<svelte:document onvisibilitychange={() => { if (document.hidden) void app.flush() }} />
 <svelte:window onhashchange={() => (hash = location.hash)} onkeydown={keys} onpaste={pasteImage} ondragover={(e) => { e.preventDefault(); over = true }} ondragleave={(e) => { if (!e.relatedTarget) over = false }} ondrop={drop} />
-<input bind:this={picker} type="file" accept="image/*" hidden onchange={(e) => { take(e.currentTarget.files?.[0]); e.currentTarget.value = '' }} />
+<input bind:this={picker} type="file" accept="image/*,.tessela" hidden onchange={(e) => { take(e.currentTarget.files?.[0]); e.currentTarget.value = '' }} />
 
 <div class="app">
   <header>
-    <h1><svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><path d="M3 3h12l-4 11-8 2z" fill="#f6b73c" /><path d="M17 3h12v10l-15 1z" fill="#f4efe2" /><path d="M3 19l8-3 6 13H3z" fill="#e2603a" /><path d="M14 16l15-1v14H20z" fill="#6cc0b5" /></svg><span>Tessela</span></h1>
+    <h1><button class="home" title="Start screen" aria-label="Start screen" onclick={() => { leaveGuide(); if (app.image) void app.close() }}><svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><path d="M3 3h12l-4 11-8 2z" fill="#f6b73c" /><path d="M17 3h12v10l-15 1z" fill="#f4efe2" /><path d="M3 19l8-3 6 13H3z" fill="#e2603a" /><path d="M14 16l15-1v14H20z" fill="#6cc0b5" /></svg><span>Tessela</span></button></h1>
     <nav class="places" aria-label="Main"><a href="#top" aria-current={guide === null ? 'page' : undefined}><Icon name="edit" /><span>Create</span></a><a href="#guide" aria-current={guide !== null ? 'page' : undefined}><Icon name="book" /><span>Guide</span></a></nav>
     {#if app.image && guide === null}
       <button class="icon" title="Undo (Ctrl+Z)" aria-label="Undo" disabled={!app.canUndo} onclick={() => app.undo()}><Icon name="undo" /></button>
@@ -104,7 +117,8 @@
         <button class="icon" title="Zoom in" aria-label="Zoom in" onclick={() => zoom(1.4)}><Icon name="zoomIn" /></button>
         <button class="icon" title="Fit" aria-label="Fit" onclick={() => (app.view = { zoom: 1, x: 0.5, y: 0.5 })}><Icon name="fit" /></button></span>
       <span class="grow"></span>
-      <button class="open" onclick={() => picker.click()}><Icon name="open" /><span>Open image</span></button>
+      <button class="open" title="Open an image or a saved project (Ctrl+O)" aria-label="Open" onclick={() => picker.click()}><Icon name="open" /><span>Open</span></button>
+      <button class="open" title="Save the project as a file: image, settings and all your changes (Ctrl+S)" aria-label="Save project" disabled={!app.result || saving} onclick={saveProject}><Icon name="save" /><span>Save project</span></button>
       <button class="primary" disabled={!app.result} onclick={() => download.open()}><Icon name="download" /><span>Download</span></button>
     {/if}
   </header>
@@ -121,7 +135,7 @@
       <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
       <div class="grip" role="separator" aria-orientation="vertical" aria-label="Resize settings" tabindex={open.params ? 0 : -1} onpointerdown={dragSplit('params')} onkeydown={nudge('params')}></div>
       <section class={['panel', 'source', !open.source && 'shut']}>
-        <div class="head"><h2>Original</h2><button class="icon fold" title={open.source ? 'Collapse' : 'Expand'} aria-label={open.source ? 'Collapse original' : 'Expand original'} aria-expanded={open.source} disabled={open.source && !open.result} onclick={() => (open.source = !open.source)}><Icon name={open.source ? 'collapse' : 'expand'} /></button></div>
+        <div class="head"><h2>Original</h2><span class="file" title={app.image.name}>{app.image.name}</span>{#if app.saved === 'yes'}<span class="kept" title="Kept in this browser. You find it on the start screen.">Saved</span>{/if}<button class="icon fold" title={open.source ? 'Collapse' : 'Expand'} aria-label={open.source ? 'Collapse original' : 'Expand original'} aria-expanded={open.source} disabled={open.source && !open.result} onclick={() => (open.source = !open.source)}><Icon name={open.source ? 'collapse' : 'expand'} /></button></div>
         {#if open.source}<SourcePane />{/if}
       </section>
       <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
@@ -139,12 +153,17 @@
           <g fill="var(--ink)" font-size="11" text-anchor="middle" font-family="Arial, sans-serif"><text x="133" y="60">1</text><text x="190" y="44">2</text><text x="218" y="62">3</text><text x="178" y="120">4</text></g>
         </svg>
         <h2>Turn a picture into a colouring page</h2>
-        <p>Drop an image here, paste one, or choose a file.</p>
+        <p>Drop an image or a saved project here, paste one, or choose a file.</p>
         <div><button class="primary" onclick={() => picker.click()} disabled={app.loading}>{app.loading ? 'Opening…' : 'Choose an image'}</button></div>
+        {#if app.recent.length}
+          <p id="recent">Continue where you left off:</p>
+          <ul aria-labelledby="recent">{#each allRecent ? app.recent : app.recent.slice(0, 4) as k (k.id)}<li><button onclick={() => app.openRecent(k)} disabled={app.loading}><img src={k.thumb} alt="" />{k.name}<small>{when(k.when)}</small></button><button class="icon bin" title="Delete from this browser" aria-label={`Delete ${k.name}`} onclick={() => { if (confirm(`Delete "${k.name}" from this browser? This cannot be undone.`)) void app.forgetRecent(k.id) }}><Icon name="trash" size={14} /></button></li>{/each}</ul>
+          {#if app.recent.length > 4}<button onclick={() => (allRecent = !allRecent)}>{allRecent ? 'Show fewer' : `Show all ${app.recent.length}`}</button>{/if}
+        {/if}
         <p id="samples">Or try a sample:</p>
         <ul aria-labelledby="samples">{#each samples as s}<li><button onclick={() => sample(s)} disabled={app.loading}><img src={s.thumb} alt="" loading="lazy" />{s.name}</button></li>{/each}</ul>
         <p>First time here? <a href="#guide">Follow the tutorial</a></p>
-        <small>Your image stays on this device. Nothing is uploaded.</small>
+        <small>Your images stay on this device. Nothing is uploaded.</small>
       </div>
     </main>
   {/if}
@@ -153,14 +172,15 @@
   </div>
 
   {#if over && app.image}<div class="overlay">Drop to open this image</div>{/if}
-  {#if app.message}<div class={['toast', app.message.error && 'error']} role={app.message.error ? 'alert' : 'status'}>{app.message.text}<button class="icon" aria-label="Dismiss" onclick={() => (app.message = null)}><Icon name="close" size={15} /></button></div>{/if}
+  {#if app.message}<div class={['toast', app.message.error && 'error']} role={app.message.error ? 'alert' : 'status'}><span>{app.message.text}</span>{#if app.message.action}<button class="act" onclick={() => { const a = app.message!.action!; app.message = null; a.run() }}>{app.message.action.name}</button>{/if}<button class="icon" aria-label="Dismiss" onclick={() => (app.message = null)}><Icon name="close" size={15} /></button></div>{/if}
 </div>
 <DownloadDialog bind:this={download} {save} />
 
 <style>
   .app { height: 100%; display: flex; flex-direction: column }
   header { background: var(--brand); color: var(--brand-ink); display: flex; align-items: center; gap: 4px; padding: 7px 12px; min-height: 50px }
-  h1 { font-size: 20px; font-weight: 700; display: flex; align-items: center; gap: 9px; margin-right: 12px }
+  h1 { margin-right: 12px }
+  header .home { font-size: 20px; font-weight: 700; gap: 9px; background: transparent; border: 0; color: inherit; padding: 0 }
   header :global(button.icon) { color: inherit }
   header :global(button.icon:hover:not(:disabled)) { background: rgb(255 255 255 / .16) }
   header button:not(.icon) { display: flex; align-items: center; gap: 7px }
@@ -182,6 +202,11 @@
   .panel { background: var(--panel); display: flex; flex-direction: column; min-height: 0; overflow: hidden }
   .head { display: flex; align-items: center; justify-content: space-between; padding: 4px 6px 4px 14px; border-bottom: 1px solid var(--line) }
   .head h2 { font-size: 14px }
+  .file { margin-left: 10px; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+  .file ~ :global(button) { margin-left: auto }
+  .kept { margin-left: 8px; font-size: 12px; color: var(--soft) }
+  .kept::before { content: '✓ ' }
+  .shut .file, .shut .kept { display: none }
   .reset { margin-left: auto; margin-right: 4px; min-height: 30px; padding: 2px 10px; display: flex; align-items: center; gap: 6px; font-size: 13px }
   .shut .head { flex-direction: column-reverse; justify-content: flex-end; padding: 4px 2px; gap: 10px; border: 0; height: 100% }
   .shut h2 { writing-mode: vertical-rl }
@@ -196,14 +221,18 @@
   .drop div { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center }
   .drop div button { padding: 10px 18px }
   .drop ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 10px }
+  .drop li { position: relative }
+  .drop li button.bin { position: absolute; right: 9px; top: 9px; width: 28px; min-height: 28px; padding: 0; place-items: center; background: var(--panel); border-color: var(--line) }
   .drop li button { padding: 5px 5px 7px; display: grid; gap: 6px; width: 124px; font-size: 13px }
   .drop li img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 5px; display: block }
   .drop p, .drop small { color: var(--soft); font-size: 15px }
   .drop small { font-size: 13px }
+  .drop li small { font-size: 12px; margin-top: -4px }
   .overlay { position: fixed; inset: 0; background: rgb(13 92 95 / .85); color: #fff; display: grid; place-items: center; font-size: 26px; font-weight: 600; pointer-events: none; z-index: 5 }
   .toast { position: fixed; width: max-content; left: 50%; top: 60px; transform: translateX(-50%); background: var(--ink); color: var(--panel); border-radius: 9px; padding: 6px 6px 6px 16px; display: flex; align-items: center; gap: 8px; max-width: calc(100vw - 24px); z-index: 6 }
   .toast.error { background: #a3260f; color: #fff }
-  .toast button { color: inherit }
+  .toast button { color: inherit; flex: none }
+  .toast .act { background: transparent; border-color: color-mix(in srgb, currentColor 50%, transparent) }
   .toast button:hover:not(:disabled) { background: rgb(128 128 128 / .3) }
 
   /* Medium: both pictures on top, settings underneath */

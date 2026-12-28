@@ -9,13 +9,15 @@ Each step caches its output (`engine/pipeline.ts`). A change only repeats the st
 
 | Step | What it does |
 | --- | --- |
-| Prepare | Crop, flip, rotate, resize, adjust |
+| Prepare | Resize, adjust |
 | Smooth | Removes texture but keeps edges (domain transform or mean shift) |
 | Regions | Divides the image into many small pieces with the chosen method |
+| Areas | Repeats the last step and the next with their own settings, where the user chose another detail level |
 | Merge | Joins similar neighbours. The full merge order is stored, so the detail slider only picks where to stop |
 | Palette | Chooses the colours from the regions that will survive |
 | Clean up | Absorbs regions that are too small or narrow, and trims thin tails |
-| Edits | Re-applies the user's own changes |
+| Edits | Lays frozen parts over the result, then re-applies the user's own changes |
+| Frame | Crops, rotates and flips the finished regions |
 | Outlines, numbers | Traces shared borders once, smooths them, places the numbers |
 
 ### Methods
@@ -48,7 +50,7 @@ it where there is good room. If the smallest allowed number does not fit, it is 
 | --- | --- | --- |
 | Picture | How the image becomes regions and colours | In this browser, reused for the next image |
 | Page | Size, legend, numbers, lines | In this browser, reused for the next image |
-| My changes | Crop, drawn regions, detail marks, colour and region edits | With the open image only |
+| My changes | Crop, areas, detail marks, frozen parts, colour and region edits | With the project |
 
 A *style* (Kids, Standard, Detailed) is a starting point. The *detail level* moves all region settings together. A setting
 counts as "changed" when it differs from what the style and level give it, and each one, each section and the whole panel
@@ -64,7 +66,7 @@ can be put back. "Reset to defaults" never touches the user's changes to the ima
   image" they are measured as if the picture filled an A4 page, so the pixel count does not change the regions.
 - **The browser stores only the settings that differ from the defaults**, so improved defaults reach everyone else.
 - **User input is stored in original-image coordinates.** It survives crop, flip, rotation and working-size changes.
-- **Drawn shapes are uncrossable, with two exceptions.** Pockets too small to colour, cut off between a shape and the edge or
+- **Shapes that are one region, or keep their outline, are uncrossable, with two exceptions.** Pockets too small to colour, cut off between a shape and the edge or
   another shape, go to what surrounds them. A thin ring left between a shape and its object is shared by its neighbours.
 - **Samples bring their own settings** (`src/samples/settings.ts`). They are on loan: the next image gets the person's own
   settings back, plus whatever they changed meanwhile. Page settings such as the paper are never touched.
@@ -73,6 +75,22 @@ can be put back. "Reset to defaults" never touches the user's changes to the ima
 - **Colour changes come after the palette step**, so they never trigger a new choice of colours.
 - **Three ways to download.** "As it is" follows the view on screen. "Advanced download" always gives the same four pages
   from one conversion: finished, lines, lines and numbers, and the colours with RGB values. "Own versions" are free.
+- **Crop, rotation, flips and page size only frame.** The conversion runs on `params.basis`: the upright image and the page
+  it was made for. It moves only when the user presses "Recalculate", or when a crop shows something not converted yet.
+- **An area says where; its purpose says what.** Drawing a shape changes nothing until a purpose is chosen: one region, own
+  detail, or frozen. Shapes, their outside, and "the rest" all work the same way. Inverted areas lie beneath shapes, and
+  brush marks lie on top.
+- **Local detail uses the same scale as the picture's.** An area at the picture's own level gives the same result as no area.
+  Merging stops at a price taken from the picture without areas, so detail in one place does not cost detail in another.
+- **Freezing stores the finished regions, not the settings.** It is the only way to promise that nothing inside changes. Freezing
+  by itself never changes the picture. Edits already contained in the copy are listed in it, so they are not reported.
+- **Frozen beats everything.** An edit on something frozen is refused with a message, not queued.
+- **Same colour, touching: one region, unless a person cut it.** Cuts that do not divide a region yet wait for a second one.
+- **A project file is a ZIP** (`.tessela`): the original image untouched, and `project.json` with settings, changes and a copy of
+  the final regions. If a later version converts differently, that copy can be kept as a frozen part. The file is checked
+  field by field on opening (`engine/project.ts`), since it may come from anyone. Raise `VERSION` only when an older app
+  could no longer read it.
+- **The browser also keeps every changed project** (IndexedDB), shown on the start screen. Nothing is deleted automatically.
 - **A download version is "current settings plus overrides".** Any setting can differ. A version on other paper keeps the
   same regions, scaled.
 - **Screen, PDF, SVG and PNG share one page description** (`export/scene.ts`), so they always match.
@@ -85,4 +103,3 @@ can be put back. "Reset to defaults" never touches the user's changes to the ima
 ## Not done yet
 
 - Finding faces and protecting them automatically
-- Saving a project to continue later

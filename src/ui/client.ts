@@ -35,7 +35,7 @@ export class Engine {
 const MAX_SOURCE = 2600
 
 /** `original` is the size of the file itself, which the working copy may be smaller than. */
-export async function readImage(file: Blob | HTMLImageElement | HTMLCanvasElement): Promise<{ rgba: RGBA; original: { width: number; height: number } }> {
+export async function readImage(file: Blob): Promise<{ rgba: RGBA; original: { width: number; height: number } }> {
   let bmp: ImageBitmap
   try { bmp = await createImageBitmap(file) } catch { throw new Error('This file could not be opened as an image. Try a JPG, PNG or WebP.') }
   const original = { width: bmp.width, height: bmp.height }
@@ -61,11 +61,8 @@ export function toCanvas(img: RGBA): HTMLCanvasElement {
 export const SAMPLES = Object.entries(import.meta.glob<string>('../samples/*.{jpg,jpeg,png,webp}', { eager: true, query: '?url', import: 'default' }))
   .sort(([a], [b]) => a.localeCompare(b, 'en', { numeric: true }))
   .map(([path, url]) => { const file = path.replace(/^.*\/|\.\w+$/g, ''), t = file.replace(/^\d+[-_ ]*/, '').replace(/[-_]+/g, ' '); return { url, settings: SETTINGS[file] ?? {}, name: t.charAt(0).toUpperCase() + t.slice(1) } })
-export async function loadSample(url: string): Promise<HTMLImageElement> {
-  const img = new Image()
-  img.src = url
-  try { await img.decode() } catch { throw new Error('This sample could not be loaded. Check your connection and try again.') }
-  return img
+export async function loadSample(url: string): Promise<Blob> {
+  try { const r = await fetch(url); if (!r.ok) throw r; return await r.blob() } catch { throw new Error('This sample could not be loaded. Check your connection and try again.') }
 }
 
 /** A drawn scene, so the app can be tried without a photo at hand. */

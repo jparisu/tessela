@@ -1,4 +1,4 @@
-import type { Params } from './types'
+import type { Basis, Params } from './types'
 
 /** Portrait width × height in millimetres */
 export const PAPERS: Record<string, { name: string; w: number; h: number; group: string }> = {
@@ -60,7 +60,8 @@ export function layout(p: Params, W: number, H: number, colors: number, legend =
 }
 
 /**
- * The scale used to turn "3 mm" into pixels during conversion. It always assumes the legend is on the page,
- * so showing or hiding the legend never changes the regions.
+ * The scale used to turn "3 mm" into pixels during conversion. It uses the page the conversion was made for, always
+ * the right way round and with a legend, so none of those choices changes the regions.
  */
-export const conversionScale = (p: Params, W: number, H: number) => layout(p, W, H, Math.max(p.maxColors, p.lockedColors.length), 'bottom').scale
+export const conversionScale = (p: Params, W: number, H: number) => layout({ ...p, ...paperOf(p.basis), orientation: 'auto' }, W, H, Math.max(p.maxColors, p.lockedColors.length), 'bottom').scale
+export const paperOf = ({ paper, paperW, paperH, margin }: Omit<Basis, 'crop'>) => ({ paper, paperW, paperH, margin })

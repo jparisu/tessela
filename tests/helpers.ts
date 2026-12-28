@@ -1,7 +1,7 @@
 import type { RGBA } from '../src/engine/prepare'
 import { Pipeline } from '../src/engine/pipeline'
 import { DEFAULTS } from '../src/engine/schema'
-import type { Params, Project, Result } from '../src/engine/types'
+import type { Area, Params, Project, Pt, Result } from '../src/engine/types'
 
 export function image(w: number, h: number, at: (x: number, y: number) => [number, number, number]): RGBA {
   const data = new Uint8ClampedArray(w * h * 4)
@@ -18,7 +18,7 @@ export const noisy = () => {
   return image(240, 160, (x, y) => [x + rnd(), y * 1.5 + rnd(), 128 + 90 * Math.sin(x / 25) * Math.cos(y / 18) + rnd()])
 }
 export const params = (p: Partial<Params> = {}): Params => ({ ...DEFAULTS, resolution: 400, ...p })
-export const project = (p: Partial<Params> = {}, rest: Partial<Project> = {}): Project => ({ params: params(p), drawn: [], strokes: [], edits: [], ...rest })
+export const project = (p: Partial<Params> = {}, rest: Partial<Project> = {}): Project => ({ params: params(p), areas: [], strokes: [], edits: [], ...rest })
 export function run(img: RGBA, p: Project): Result {
   const pl = new Pipeline()
   pl.setImage(img)
@@ -27,3 +27,8 @@ export function run(img: RGBA, p: Project): Result {
 /** Region under a point given in 0..1 artwork coordinates */
 export const regionAt = (r: Result, u: number, v: number) => r.regionMap[Math.floor(v * r.height) * r.width + Math.floor(u * r.width)]
 export const hexAt = (r: Result, u: number, v: number) => r.palette[r.regions[regionAt(r, u, v)].color].hex
+
+export const area = (points: Pt[], use: Area['use'], more: Partial<Area> = {}): Area => ({ id: 'a', points, covers: 'inside', use, level: null, outline: false, ...more })
+export const box = (x0: number, y0: number, x1: number, y1: number): Pt[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+/** Colour at every pixel */
+export const paint = (r: Result) => Array.from(r.regionMap, (q) => r.palette[r.regions[q].color].hex)

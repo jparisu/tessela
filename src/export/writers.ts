@@ -62,6 +62,11 @@ export function pngSize(page: Pick<Page, 'w' | 'h' | 'px'>, { dpi, pngScale }: {
   const { w, h } = page.px ?? { w: (page.w * dpi) / 25.4, h: (page.h * dpi) / 25.4 }, k = page.px ? pngScale : 1
   return { w: Math.max(1, Math.round(w * k)), h: Math.max(1, Math.round(h * k)) }
 }
+/** Browsers may put off `canvas.toBlob` for several seconds when the page is busy, so the file is made at once. */
+export function pngNow(c: HTMLCanvasElement): Blob {
+  const bytes = atob(c.toDataURL('image/png').split(',')[1])
+  return new Blob([Uint8Array.from(bytes, (b) => b.charCodeAt(0))], { type: 'image/png' })
+}
 export async function toPng(page: Page, options: { dpi: number; pngScale: number }): Promise<Blob> {
   const size = pngSize(page, options), c = document.createElement('canvas')
   c.width = size.w; c.height = size.h
@@ -70,7 +75,7 @@ export async function toPng(page: Page, options: { dpi: number; pngScale: number
   if (!ctx) throw fail()
   ctx.scale(size.w / page.w, size.h / page.h)
   drawPage(ctx, page)
-  const blob = await new Promise<Blob | null>((ok) => c.toBlob(ok, 'image/png'))
+  const blob = size.w * size.h < 12e6 ? pngNow(c) : await new Promise<Blob | null>((ok) => c.toBlob(ok, 'image/png'))
   c.width = c.height = 0
   if (!blob) throw fail()
   return blob
@@ -155,5 +160,30 @@ export function toZip(files: { name: string; data: Uint8Array }[]): Uint8Array<A
   const all = [...parts, ...central, new Uint8Array(end.buffer)], out = new Uint8Array(at + dirSize + 22)
   let o = 0
   for (const p of all) { out.set(p, o); o += p.length }
+  return out
+}
+
+/** Read a ZIP, also one that was unpacked and packed again with another program. */
+export async function fromZip(zip: Uint8Array): Promise<Map<string, Uint8Array<ArrayBuffer>>> {
+  const v = new DataView(zip.buffer, zip.byteOffset, zip.byteLength), bad = () => new Error('This project file is incomplete or damaged.')
+  let end = zip.length - 22
+  while (end >= 0 && v.getUint32(end, true) !== 0x06054b50) end--
+  if (end < 0) throw bad()
+  const out = new Map<string, Uint8Array<ArrayBuffer>>()
+  try {
+    let at = v.getUint32(end + 16, true)
+    for (let n = v.getUint16(end + 10, true); n > 0; n--) {
+      if (v.getUint32(at, true) !== 0x02014b50) throw bad()
+      const method = v.getUint16(at + 10, true), crc = v.getUint32(at + 16, true), size = v.getUint32(at + 20, true), names = v.getUint16(at + 28, true), local = v.getUint32(at + 42, true)
+      const name = new TextDecoder().decode(zip.subarray(at + 46, at + 46 + names)), from = local + 30 + v.getUint16(local + 26, true) + v.getUint16(local + 28, true)
+      if (from + size > zip.length) throw bad()
+      let data = zip.slice(from, from + size)
+      if (method === 8) data = new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer())
+      else if (method) throw bad()
+      if (crc32(data) !== crc) throw bad()
+      out.set(name, data)
+      at += 46 + names + v.getUint16(at + 30, true) + v.getUint16(at + 32, true)
+    }
+  } catch { throw bad() }
   return out
 }
