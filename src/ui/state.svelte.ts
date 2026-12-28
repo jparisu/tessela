@@ -1,8 +1,8 @@
 import { buildPages } from '../export/scene'
 import { toArt, toOriginal } from '../engine/geometry'
 import { sampleRegion } from '../engine/samples'
-import { DEFAULTS, presetParams } from '../engine/schema'
-import type { Edit, Params, Project, Pt, Result } from '../engine/types'
+import { DEFAULTS, IMAGE_KEYS, levelParams, styleParams } from '../engine/schema'
+import type { Edit, Params, Project, Pt, Result, Style } from '../engine/types'
 import type { RGBA } from '../engine/prepare'
 import { Engine, readImage, toCanvas } from './client'
 
@@ -14,13 +14,28 @@ const FULL_CROP = { x: 0, y: 0, w: 1, h: 1 }
 /** Parameters that only change how the page is drawn; they are cheap enough to skip the draft copy */
 const CHEAP = new Set<keyof Params>(['lineColor', 'lineWidth', 'lineStyle', 'frame', 'numbers', 'numberColor', 'numberSize', 'numberMin', 'numberBold', 'numberRepeat', 'numberBridge', 'tinyRegions', 'fill', 'tint', 'legend', 'dpi'])
 export const newId = () => Math.random().toString(36).slice(2, 9)
-const empty = (): Project => ({ params: { ...DEFAULTS }, drawn: [], strokes: [], edits: [] })
+
+const STORE = 'tessela-settings'
+/** Settings from the last visit. Anything missing or of the wrong type falls back to its default. */
+function remembered(): Params {
+  const p: Record<string, unknown> = { ...DEFAULTS }
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORE) ?? '{}')
+    for (const [k, v] of Object.entries(DEFAULTS))
+      if (!(IMAGE_KEYS as readonly string[]).includes(k) && typeof saved[k] === typeof v && Array.isArray(saved[k]) === Array.isArray(v)) p[k] = saved[k]
+    if (!['kids', 'standard', 'detailed'].includes(p.style as string)) p.style = 'standard'
+  } catch { /* storage may be blocked: start from the defaults */ }
+  return p as unknown as Params
+}
+function remember(p: Params) {
+  try { localStorage.setItem(STORE, JSON.stringify(Object.fromEntries(Object.entries(p).filter(([k]) => !(IMAGE_KEYS as readonly string[]).includes(k))))) } catch { /* not essential */ }
+}
+const empty = (): Project => ({ params: remembered(), drawn: [], strokes: [], edits: [] })
 
 class App {
   engine = new Engine()
 
   project = $state.raw<Project>(empty())
-  preset = $state<string | null>('standard')
   image = $state.raw<{ name: string; width: number; height: number } | null>(null)
   result = $state.raw<Result | null>(null)
   /** Parameters the current result was made with: the page is drawn with matching settings */
@@ -40,7 +55,16 @@ class App {
   brush = $state(0.04)
   /** Selected place, in original-image coordinates, so the selection survives a new conversion */
   selected = $state.raw<Pt | null>(null)
-  highlightColor = $state<number | null>(null)
+  /** Palette colour being edited: its colour when picked, and the change made to it since, if any */
+  picked = $state.raw<{ hex: string; edit: string | null } | null>(null)
+  /** The region change in progress, so that dragging in the colour picker makes one change, not dozens */
+  private regionEdit: { id: string; area: number } | null = null
+
+  // Side panel
+  tab = $state<'picture' | 'page' | 'mine'>('picture')
+  sections = $state<Record<string, boolean>>({ regions: false, colours: false, image: false, numbers: true, lines: true, paper: false })
+  /** Which picture a phone shows */
+  pane = $state<'source' | 'result'>('result')
 
   private undoStack = $state.raw<Project[]>([])
   private redoStack = $state.raw<Project[]>([])
@@ -60,6 +84,17 @@ class App {
     if (u < 0 || v < 0 || u >= 1 || v >= 1) return -1
     return r.regionMap[Math.floor(v * r.height) * r.width + Math.floor(u * r.width)]
   })
+  pickedIndex = $derived.by(() => {
+    const p = this.picked, pal = this.result?.palette
+    if (!p || !pal) return -1
+    const byEdit = p.edit ? pal.findIndex((c) => c.editId === p.edit) : -1
+    return byEdit >= 0 ? byEdit : pal.findIndex((c) => c.hex === p.hex)
+  })
+  /** Everything done by hand on this image */
+  changeCount = $derived.by(() => {
+    const { params: p, drawn, strokes, edits } = this.project
+    return drawn.length + (strokes.length ? 1 : 0) + edits.length + (p.crop.w < 0.9999 || p.crop.h < 0.9999 ? 1 : 0) + (p.rotate || p.flipH || p.flipV ? 1 : 0)
+  })
   pages = $derived(this.result ? buildPages(this.result, { ...this.resultParams, ...(this.look === 'coloured' ? { fill: 'full' as const } : {}) }) : null)
 
   // ---- Changing the project -------------------------------------------------
@@ -74,19 +109,33 @@ class App {
     this.lastKey = key
     this.lastTime = now
     this.project = next
+    remember(next.params)
     this.convert(draft)
   }
   set<K extends keyof Params>(key: K, value: Params[K], live = false) {
     if (this.project.params[key] === value && live) return
-    if (this.preset && key in presetParams(this.preset)) this.preset = null
-    this.commit({ ...this.project, params: { ...this.project.params, [key]: value } }, key, live && !CHEAP.has(key))
+    // The detail level is a shortcut that moves all region settings together
+    const more = key === 'level' ? levelParams(value as number) : {}
+    this.commit({ ...this.project, params: { ...this.project.params, ...more, [key]: value } }, key, live && !CHEAP.has(key))
   }
   patch(p: Partial<Params>) { this.commit({ ...this.project, params: { ...this.project.params, ...p } }) }
-  applyPreset(id: string) { this.preset = id; this.patch(presetParams(id)) }
-  resetParams() {
-    this.preset = 'standard'
+  private keepImage(p: Params): Params {
     const { crop, rotate, flipH, flipV } = this.project.params
-    this.patch({ ...DEFAULTS, crop, rotate, flipH, flipV })
+    return { ...p, crop, rotate, flipH, flipV }
+  }
+  /** A style replaces what it defines; paper, own colours and image adjustments stay as they are. */
+  applyStyle(style: Style) {
+    const s = styleParams(style), { level, maxColors, minColorDistance, lineWidth, numberSize, numberMin, numberRepeat, numberBridge } = s
+    this.patch({ style, level, maxColors, minColorDistance, lineWidth, numberSize, numberMin, numberRepeat, numberBridge, ...levelParams(level) })
+  }
+  resetSettings() {
+    this.patch(this.keepImage(DEFAULTS))
+    this.say('All settings are back to their defaults. Your changes to this image were kept.')
+  }
+  clearChanges() {
+    this.commit({ params: { ...this.project.params, crop: { ...FULL_CROP }, rotate: 0, flipH: false, flipV: false }, drawn: [], strokes: [], edits: [] })
+    this.deselect()
+    this.say('Your changes were removed. Undo brings them back.')
   }
   addEdit(e: Edit) { this.commit({ ...this.project, edits: [...this.project.edits, e] }) }
   removeEdit(id: string) { this.commit({ ...this.project, edits: this.project.edits.filter((e) => e.id !== id) }) }
@@ -99,8 +148,9 @@ class App {
     this[to] = [...this[to], this.project]
     this[from] = this[from].slice(0, -1)
     this.lastKey = ''
-    this.preset = null
+    this.deselect()
     this.project = p
+    remember(p.params)
     this.convert(false)
   }
 
@@ -117,7 +167,7 @@ class App {
       this.undoStack = []; this.redoStack = []
       this.image = { name: name.replace(/\.[^.]+$/, '') || 'image', width: rgba.width, height: rgba.height }
       this.result = null; this.preview = null; this.previewKey = ''
-      this.selected = null
+      this.deselect()
       this.sourceTool = 'pan'; this.resultTool = 'select'
       this.view = { zoom: 1, x: 0.5, y: 0.5 }
       this.convert(false)
@@ -164,8 +214,26 @@ class App {
   }
   toOriginal(p: Pt): Pt { return toOriginal(this.project.params, p) }
 
-  recolourRegion(region: number, hex: string, fromPalette: boolean) {
-    this.addEdit({ id: newId(), kind: 'region', at: sampleRegion(this.result!, region, this.resultParams), color: hex, snap: fromPalette })
+  /** Select a region (or nothing) by a point on the artwork */
+  select(p: Pt | null) { this.deselect(); if (p) this.selected = this.toOriginal(p) }
+  pick(index: number) {
+    const c = this.result?.palette[index]
+    this.deselect()
+    if (c) this.picked = { hex: c.hex, edit: null }
+  }
+  deselect() { this.selected = null; this.picked = null; this.regionEdit = null }
+
+  recolourRegion(hex: string, fromPalette: boolean, live: boolean) {
+    const r = this.result, q = this.selectedRegion
+    if (!r || q < 0) return
+    const last = this.project.edits.at(-1), area = r.regions[q].area
+    // Keep adjusting the same change, unless the region has since joined a neighbour and so means something else
+    if (last?.kind === 'region' && last.id === this.regionEdit?.id && (live || Math.abs(area / this.regionEdit.area - 1) < 0.01))
+      return this.commit({ ...this.project, edits: [...this.project.edits.slice(0, -1), { ...last, color: hex, snap: fromPalette }] }, last.id)
+    if (r.palette[r.regions[q].color].hex === hex) return
+    const id = newId()
+    this.regionEdit = { id, area }
+    this.commit({ ...this.project, edits: [...this.project.edits, { id, kind: 'region', at: sampleRegion(r, q, this.resultParams), color: hex, snap: fromPalette }] }, id)
   }
   mergeRegions(into: number, from: number) {
     const s = (q: number) => sampleRegion(this.result!, q, this.resultParams)
@@ -174,14 +242,29 @@ class App {
   splitRegion(region: number, line: Pt[]) {
     this.addEdit({ id: newId(), kind: 'split', at: sampleRegion(this.result!, region, this.resultParams), line: line.map((p) => this.toOriginal(p)) })
   }
-  /** Changing a colour again updates the same change instead of stacking a second one. */
-  replaceColour(index: number, hex: string) {
-    const c = this.result!.palette[index]
-    if (c.hex === hex) return
-    const old = this.project.edits.find((e) => e.id === c.editId)
-    if (old?.kind === 'palette' && old.to === c.hex)
-      this.commit({ ...this.project, edits: this.project.edits.map((e) => (e === old ? { ...old, to: hex } : e)) }, 'palette' + old.id)
-    else this.addEdit({ id: newId(), kind: 'palette', from: c.hex, to: hex })
+  /** Change the picked colour everywhere. Successive changes in one go are a single change. */
+  replaceColour(hex: string, existing: boolean) {
+    const p = this.picked, c = this.result?.palette[this.pickedIndex], last = this.project.edits.at(-1)
+    if (!p || !c) return
+    // Once joined, the two are one colour: the next change must be a new one that affects both
+    const joined = c.joined && !p.edit
+    if (last?.kind === 'palette' && last.id === (p.edit ?? c.editId) && !joined)
+      this.commit({ ...this.project, edits: [...this.project.edits.slice(0, -1), { ...last, to: hex }] }, last.id)
+    else {
+      if (c.hex === hex) return
+      const id = newId()
+      this.commit({ ...this.project, edits: [...this.project.edits, { id, kind: 'palette', from: c.hex, to: hex }] }, id)
+      this.picked = existing ? { hex, edit: null } : { hex: c.hex, edit: id }
+      return
+    }
+    this.picked = existing ? { hex, edit: null } : { hex: p.hex, edit: last.id }
+  }
+  removeColour() {
+    const c = this.result?.palette[this.pickedIndex]
+    if (!c) return
+    this.addEdit({ id: newId(), kind: 'remove', color: c.hex })
+    this.deselect()
+    this.say('Colour removed. Its regions took the closest remaining colours.')
   }
 
   // ---- Crop -----------------------------------------------------------------

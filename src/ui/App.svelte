@@ -13,9 +13,8 @@
   let main = $state<HTMLElement>()
   let over = $state(false)
   let open = $state({ params: true, source: true, result: true })
-  let paramsW = $state(310)
+  let paramsW = $state(330)
   let split = $state(0.44)
-  let tab = $state<'source' | 'result'>('result')
 
   const take = (f?: File | null) => { if (f) void app.open(f, f.name) }
   async function sample() { void app.open(await sampleImage(), 'Balloon') }
@@ -70,7 +69,7 @@
   }
   $effect(() => {
     if (!app.message || app.message.error) return
-    const t = setTimeout(() => (app.message = null), 2600)
+    const t = setTimeout(() => (app.message = null), 4200)
     return () => clearTimeout(t)
   })
 </script>
@@ -95,10 +94,10 @@
   </header>
 
   {#if app.image}
-    <nav class="tabs" aria-label="Picture"><button aria-pressed={tab === 'source'} onclick={() => (tab = 'source')}>Original</button><button aria-pressed={tab === 'result'} onclick={() => (tab = 'result')}>Result</button></nav>
-    <main bind:this={main} style:--cols={columns} data-tab={tab}>
+    <nav class="tabs" aria-label="Picture"><button aria-pressed={app.pane === 'source'} onclick={() => (app.pane = 'source')}>Original</button><button aria-pressed={app.pane === 'result'} onclick={() => (app.pane = 'result')}>Result</button></nav>
+    <main class={[(app.selectedRegion >= 0 || app.pickedIndex >= 0) && 'editing']} bind:this={main} style:--cols={columns} data-tab={app.pane}>
       <section class={['panel', 'params', !open.params && 'shut']}>
-        <div class="head"><h2>Settings</h2><button class="icon fold" title={open.params ? 'Collapse' : 'Expand'} aria-label={open.params ? 'Collapse settings' : 'Expand settings'} aria-expanded={open.params} onclick={() => (open.params = !open.params)}><Icon name={open.params ? 'collapse' : 'expand'} /></button></div>
+        <div class="head"><h2>Settings</h2>{#if open.params}<button class="reset" title="Put every setting back to its default. Your changes to the image are kept." onclick={() => app.resetSettings()}><Icon name="reset" size={15} />Reset to defaults</button>{/if}<button class="icon fold" title={open.params ? 'Collapse' : 'Expand'} aria-label={open.params ? 'Collapse settings' : 'Expand settings'} aria-expanded={open.params} onclick={() => (open.params = !open.params)}><Icon name={open.params ? 'collapse' : 'expand'} /></button></div>
         {#if open.params}<ParamsPanel />{/if}
       </section>
       <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
@@ -153,6 +152,7 @@
   .panel { background: var(--panel); display: flex; flex-direction: column; min-height: 0; overflow: hidden }
   .head { display: flex; align-items: center; justify-content: space-between; padding: 4px 6px 4px 14px; border-bottom: 1px solid var(--line) }
   .head h2 { font-size: 14px }
+  .reset { margin-left: auto; margin-right: 4px; min-height: 30px; padding: 2px 10px; display: flex; align-items: center; gap: 6px; font-size: 13px }
   .shut .head { flex-direction: column-reverse; justify-content: flex-end; padding: 4px 2px; gap: 10px; border: 0; height: 100% }
   .shut h2 { writing-mode: vertical-rl }
   .grip { background: var(--line); cursor: col-resize; touch-action: none }
@@ -168,7 +168,7 @@
   .drop p, .drop small { color: var(--soft); font-size: 15px }
   .drop small { font-size: 13px }
   .overlay { position: fixed; inset: 0; background: rgb(13 92 95 / .85); color: #fff; display: grid; place-items: center; font-size: 26px; font-weight: 600; pointer-events: none; z-index: 5 }
-  .toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--ink); color: var(--panel); border-radius: 9px; padding: 6px 6px 6px 16px; display: flex; align-items: center; gap: 8px; max-width: calc(100vw - 24px); z-index: 6 }
+  .toast { position: fixed; left: 50%; top: 60px; transform: translateX(-50%); background: var(--ink); color: var(--panel); border-radius: 9px; padding: 6px 6px 6px 16px; display: flex; align-items: center; gap: 8px; max-width: calc(100vw - 24px); z-index: 6 }
   .toast.error { background: #a3260f; color: #fff }
   .toast button { color: inherit }
   .toast button:hover:not(:disabled) { background: rgb(128 128 128 / .3) }
@@ -181,6 +181,8 @@
     .source { grid-area: 1 / 1 }
     .result { grid-area: 1 / 2 }
   }
+  /* While a colour or region is being changed, the picture needs the room more than the settings do */
+  @media (max-width: 900px) { main.editing:not(.start) { grid-template-rows: minmax(0, 1fr) } main.editing .params { display: none } }
   /* Phone: one picture at a time, settings always reachable below */
   @media (max-width: 620px) {
     .tabs { display: grid; grid-template-columns: 1fr 1fr; background: var(--panel) }
@@ -189,10 +191,10 @@
     .params { grid-area: 2 / 1 }
     .source, .result { grid-area: 1 / 1 }
     [data-tab='result'] .source, [data-tab='source'] .result { display: none }
-    .head { display: none }
+    .source .head, .result .head { display: none }
     header button span, .zoom { display: none }
     header button:not(.icon) { flex: none; padding: 6px 12px }
-    main:not(.start) { grid-template-rows: minmax(0, 64fr) minmax(0, 36fr) }
+    main:not(.start):not(.editing) { grid-template-rows: minmax(0, 64fr) minmax(0, 36fr) }
     h1 { margin-right: 4px }
   }
 </style>

@@ -7,12 +7,18 @@ import type { Params, Result } from '../engine/types'
 export type Item =
   | { t: 'path'; subs: { p: ArrayLike<number>; closed: boolean }[]; fill?: string; stroke?: string; width?: number; dash?: number[] }
   /** x,y is the centre of the text; h is the digit height */
-  | { t: 'text'; x: number; y: number; h: number; text: string; color: string; bold: boolean; left?: boolean }
+  | { t: 'text'; x: number; y: number; h: number; text: string; color: string; bold: boolean; left?: boolean; halo?: string; region?: number }
 export interface Page { w: number; h: number; items: Item[] }
 
 /** Digit height as a fraction of the font size in Helvetica/Arial */
 export const CAP = 0.716
 export const FONT = 'Helvetica, Arial, "Liberation Sans", sans-serif'
+
+/** Edge colour that keeps a number readable on a background, or undefined when it already is. The number keeps its own colour. */
+export const haloFor = (color: string, bg: string) =>
+  contrast(color, bg) >= 3 ? undefined : contrast('#ffffff', color) >= 2.5 ? '#ffffff' : '#000000'
+/** Halo width as a fraction of the digit height, both sides together */
+export const HALO = 0.22
 
 const rect = (x: number, y: number, w: number, h: number) => ({ p: [x, y, x + w, y, x + w, y + h, x, y + h], closed: true })
 
@@ -43,12 +49,11 @@ export function buildPages(r: Result, p: Params): { pages: Page[]; layout: Layou
   if (p.frame) items.push({ t: 'path', subs: [rect(L.x, L.y, L.w, L.h)], stroke: p.lineColor, width: w })
 
   if (p.numbers) {
-    const readable = (bg: string) => (contrast(p.numberColor, bg) >= 3 || p.fill === 'none' ? p.numberColor : contrast('#000000', bg) > contrast('#ffffff', bg) ? '#000000' : '#ffffff')
     const lead: { p: ArrayLike<number>; closed: boolean }[] = [], dots: { p: ArrayLike<number>; closed: boolean }[] = []
     for (const l of r.labels) {
       const color = r.regions[l.region].color, h = l.h * L.scale, x = L.x + l.x * L.scale, y = L.y + l.y * L.scale
       const under = l.to ? r.regions[r.regionMap[Math.floor(l.y) * r.width + Math.floor(l.x)]].color : color
-      items.push({ t: 'text', x, y, h, text: String(color + 1), color: readable(shade(r.palette[under].hex)), bold: p.numberBold })
+      items.push({ t: 'text', x, y, h, text: String(color + 1), color: p.numberColor, bold: p.numberBold, halo: p.fill === 'none' ? undefined : haloFor(p.numberColor, shade(r.palette[under].hex)), region: l.region })
       if (l.to) {
         const tx = L.x + l.to[0] * L.scale, ty = L.y + l.to[1] * L.scale, d = Math.hypot(tx - x, ty - y) || 1
         const gap = h * 0.5 * Math.hypot(0.775 * String(color + 1).length, 1)

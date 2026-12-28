@@ -1,7 +1,7 @@
 <script lang="ts">
   import { buildPages } from '../export/scene'
   import { toPdf, toPng, toSvg, toZip } from '../export/writers'
-  import { FIELDS, type Key } from '../engine/schema'
+  import { FIELDS, SECTIONS, type Key } from '../engine/schema'
   import type { Params } from '../engine/types'
   import Field from './Field.svelte'
   import Icon from './Icon.svelte'
@@ -24,7 +24,7 @@
   const chosen = $derived(versions.filter((v) => v.on))
   const field = (k: string) => FIELDS.find((f) => f.key === k)!
   // Leave out settings that belong to the image itself
-  const available = (v: Version) => FIELDS.filter((f) => !(f.key in v.changes) && f.group !== 'Image')
+  const available = (v: Version) => FIELDS.filter((f) => !(f.key in v.changes) && f.section !== 'image' && f.key !== 'level')
   function duplicate(v: Version) {
     const i = versions.indexOf(v)
     versions.splice(i + 1, 0, { id: newId(), on: true, name: v.name + ' copy', format: v.format, changes: $state.snapshot(v.changes) as Partial<Params> })
@@ -78,12 +78,12 @@
         {#if v.on}
           <div class="changes">
             {#each Object.keys(v.changes) as k (k)}
-              <div class="change"><Field field={field(k)} id={`v-${v.id}-${k}`} help={false} value={v.changes[k as Key]} onchange={(x) => ((v.changes as Record<string, unknown>)[k] = x)} />
+              <div class="change"><Field field={field(k)} id={`v-${v.id}-${k}`} value={v.changes[k as Key]} onchange={(x) => ((v.changes as Record<string, unknown>)[k] = x)} />
                 <button class="icon" title="Use the current setting" aria-label={`Use the current setting for ${field(k).label}`} onclick={() => { delete v.changes[k as Key] }}><Icon name="close" size={14} /></button></div>
             {/each}
             <select value="" aria-label={`Change another setting in ${v.name}`} onchange={(e) => { const k = e.currentTarget.value as Key; (v.changes as Record<string, unknown>)[k] = app.project.params[k]; e.currentTarget.value = '' }}>
               <option value="" disabled>Change another setting…</option>
-              {#each [...new Set(available(v).map((f) => f.group))] as g}<optgroup label={g}>{#each available(v).filter((f) => f.group === g) as f}<option value={f.key}>{f.label}</option>{/each}</optgroup>{/each}
+              {#each SECTIONS.filter((s) => available(v).some((f) => f.section === s.id)) as g}<optgroup label={g.name}>{#each available(v).filter((f) => f.section === g.id) as f}<option value={f.key}>{f.label}</option>{/each}</optgroup>{/each}
             </select>
           </div>
         {/if}

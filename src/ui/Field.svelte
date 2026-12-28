@@ -1,8 +1,14 @@
 <script lang="ts">
   import type { Field } from '../engine/schema'
+  import Help from './Help.svelte'
+  import Icon from './Icon.svelte'
 
-  interface Props { field: Field; value: unknown; onchange: (v: never, live: boolean) => void; id?: string; help?: boolean }
-  let { field: f, value, onchange, id = 'f-' + f.key, help = true }: Props = $props()
+  interface Props {
+    field: Field; value: unknown; onchange: (v: never, live: boolean) => void; id?: string
+    /** Shown when the value differs from the style; puts it back */
+    onreset?: () => void
+  }
+  let { field: f, value, onchange, id = 'f-' + f.key, onreset }: Props = $props()
   const send = (v: unknown, live = false) => onchange(v as never, live)
   function typed(e: Event) {
     const el = e.currentTarget as HTMLInputElement, v = parseFloat(el.value)
@@ -13,32 +19,34 @@
 </script>
 
 <div class="field">
-  <label for={id} title={f.help}>{f.label}</label>
+  <div class="name"><label for={id}>{f.label}</label><Help text={f.help} about={f.label} />
+    {#if onreset}<button class="reset" title="Changed by you. Click to put it back" aria-label={`Put ${f.label} back`} onclick={onreset}><Icon name="reset" size={13} /></button>{/if}</div>
   {#if f.type === 'range'}
     <span class="num"><input type="number" aria-label={f.label + ', exact value'} min={f.min} max={f.max} step={f.step} value={value as number} onchange={typed} />{#if f.unit}<span>{f.unit}</span>{/if}</span>
-    <input {id} type="range" min={f.min} max={f.max} step={f.step} value={value as number}
+    <input class="full" {id} type="range" min={f.min} max={f.max} step={f.step} value={value as number}
       oninput={(e) => send(+e.currentTarget.value, true)} onchange={(e) => send(+e.currentTarget.value)} />
   {:else if f.type === 'toggle'}
     <input {id} type="checkbox" checked={value as boolean} onchange={(e) => send(e.currentTarget.checked)} />
   {:else if f.type === 'color'}
     <input {id} type="color" value={value as string} oninput={(e) => send(e.currentTarget.value, true)} />
   {:else}
-    <select {id} value={value as string} onchange={(e) => send(e.currentTarget.value)}>
+    <select class="full" {id} value={value as string} onchange={(e) => send(e.currentTarget.value)}>
       {#each groups as g}
         {#if g}<optgroup label={g}>{#each f.options!.filter((o) => o.group === g) as o}<option value={o.value}>{o.label}</option>{/each}</optgroup>
         {:else}{#each f.options! as o}<option value={o.value}>{o.label}</option>{/each}{/if}
       {/each}
     </select>
   {/if}
-  {#if help}<p>{f.help}</p>{/if}
 </div>
 
 <style>
-  .field { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; padding: 7px 0 }
+  .field { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 8px; align-items: center; padding: 6px 0; min-height: 40px }
+  .name { display: flex; align-items: center; gap: 6px }
   label { font-weight: 550 }
-  input[type='range'], select, p { grid-column: 1 / -1 }
-  p { color: var(--soft); font-size: 12.5px; line-height: 1.35 }
+  .full { grid-column: 1 / -1 }
   .num { display: flex; align-items: center; gap: 4px; color: var(--soft) }
-  .num input { width: 62px; text-align: right; color: var(--ink) }
-  .num span { min-width: 26px }
+  .num input { width: 60px; text-align: right; color: var(--ink) }
+  .num span { min-width: 24px }
+  .reset { min-height: 0; width: 20px; height: 20px; padding: 0; display: grid; place-items: center; border: 0; background: transparent; color: var(--accent); position: relative }
+  .reset::after { content: ''; position: absolute; inset: -7px }
 </style>

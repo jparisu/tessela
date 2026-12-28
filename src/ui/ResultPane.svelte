@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { ringPoints } from '../engine/contours'
+  import { haloFor } from '../export/scene'
   import { drawItem, toPath } from '../export/writers'
   import type { Pt } from '../engine/types'
   import Icon, { type IconName } from './Icon.svelte'
@@ -23,8 +25,20 @@
   // Building the paths once per result keeps panning and zooming smooth
   const paths = $derived(page?.items.map((i) => [i, toPath(i)] as const) ?? [])
 
+  /** The selected region, or every region of the selected colour: shown in the colour it will have */
+  const lit = $derived.by(() => {
+    const r = app.result
+    if (!r || !L) return null
+    const sel = app.selectedRegion, col = app.pickedIndex
+    const has = (q: number) => q >= 0 && (sel >= 0 ? q === sel : r.regions[q].color === col)
+    if (sel < 0 && col < 0) return null
+    const path = new Path2D(), s = L.scale
+    r.regions.forEach((g, q) => { if (has(q)) for (const ring of g.rings) { ringPoints(r.arcs, ring).forEach((v, i, p) => { if (i % 2) (i > 1 ? path.lineTo(L.x + p[i - 1] * s, L.y + v * s) : path.moveTo(L.x + p[0] * s, L.y + v * s)) }); path.closePath() } })
+    return { has, path, hex: r.palette[sel >= 0 ? r.regions[sel].color : col].hex }
+  })
+
   const draw = $derived.by(() => {
-    const list = paths, lay = L, r = app.result, look = app.look, photo = app.preview, sel = app.selectedRegion, keep = mergeFrom, hov = hoverRegion, l = line, hc = app.highlightColor
+    const list = paths, lay = L, r = app.result, look = app.look, photo = app.preview, glow = lit, keep = mergeFrom, hov = hoverRegion, l = line
     return (ctx: CanvasRenderingContext2D, k: number) => {
       if (!lay || !r) return
       const px = 1 / k
@@ -32,13 +46,19 @@
       ctx.translate(-lay.x, -lay.y)
       ctx.shadowColor = 'rgba(0,0,0,.28)'; ctx.shadowBlur = 14; ctx.shadowOffsetY = 3
       ctx.lineJoin = ctx.lineCap = 'round'
+      let filled = !glow
+      const fill = () => { filled = true; ctx.fillStyle = glow!.hex; ctx.fill(glow!.path, 'evenodd') }
       list.forEach(([i, p], n) => {
+        // Under the lines and numbers, over any other fill
+        if (!filled && (i.t === 'text' || !i.fill)) fill()
+        if (i.t === 'text' && i.region !== undefined && glow?.has(i.region)) i = { ...i, halo: haloFor(i.color, glow.hex) }
         drawItem(ctx, i, p)
         if (n === 0) {
           ctx.shadowColor = 'transparent'
           if (look === 'overlay' && photo) { ctx.globalAlpha = 0.55; ctx.drawImage(photo, lay.x, lay.y, lay.w, lay.h); ctx.globalAlpha = 1 }
         }
       })
+      if (!filled) fill()
       ctx.restore()
       const outline = (test: (q: number) => boolean) => {
         const s = lay.scale
@@ -46,9 +66,8 @@
         for (const a of r.arcs) if (test(a.l) !== test(a.r)) for (let i = 0; i < a.pts.length; i += 2) i ? ctx.lineTo(a.pts[i] * s, a.pts[i + 1] * s) : ctx.moveTo(a.pts[0] * s, a.pts[1] * s)
       }
       const stroke = (c: string, w: number) => { ctx.setLineDash([]); ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = (w + 2) * px; ctx.stroke(); ctx.strokeStyle = c; ctx.lineWidth = w * px; ctx.stroke() }
-      if (hc !== null) { outline((q) => q >= 0 && r.regions[q]?.color === hc); stroke('#c8471f', 2) }
-      if (hov >= 0 && hov !== sel) { outline((q) => q === hov); stroke('#0d5c5f', 1.5) }
-      if (sel >= 0) { outline((q) => q === sel); stroke('#c8471f', 3) }
+      if (hov >= 0 && !glow?.has(hov)) { outline((q) => q === hov); stroke('#0d5c5f', 1.5) }
+      if (glow) { outline(glow.has); stroke('#111111', 2) }
       if (keep >= 0) { outline((q) => q === keep); stroke('#c8471f', 3) }
       if (l.length) { ctx.beginPath(); l.forEach(([u, v], i) => (i ? ctx.lineTo(u * lay.w, v * lay.h) : ctx.moveTo(u * lay.w, v * lay.h))); stroke('#c8471f', 2) }
     }
@@ -56,7 +75,7 @@
 
   function tap(p: Pt) {
     const q = app.regionAt(p)
-    if (tool === 'select') app.selected = q >= 0 && q !== app.selectedRegion ? app.toOriginal(p) : null
+    if (tool === 'select') app.select(q >= 0 && q !== app.selectedRegion ? p : null)
     else if (tool === 'merge' && q >= 0) {
       if (mergeFrom < 0) mergeFrom = q
       else if (q !== mergeFrom) { app.mergeRegions(mergeFrom, q); mergeFrom = -1 }
@@ -77,7 +96,7 @@
   }
 </script>
 
-<svelte:window onkeydown={(e) => { if (e.key === 'Escape') { if (tool !== 'select') choose('select'); else app.selected = null } }} />
+<svelte:window onkeydown={(e) => { if (e.key === 'Escape') { if (tool !== 'select') choose('select'); else app.deselect() } }} />
 
 <div class="tools" role="toolbar" aria-label="Result tools">
   {#each tools as t}<button class="icon" title={t.name} aria-label={t.name} aria-pressed={tool === t.id} onclick={() => choose(t.id)}><Icon name={t.icon} /></button>{/each}

@@ -42,8 +42,22 @@ All methods feed the same merge, palette and clean-up steps, so every parameter 
 A number goes at the roomiest point of its region. Parts joined by a thin bridge each get one, and large regions repeat
 it. If the smallest allowed number does not fit, it is placed beside the region with a line to it.
 
+## Settings, and where things are kept
+
+| Tab | What it holds | Kept |
+| --- | --- | --- |
+| Picture | How the image becomes regions and colours | In this browser, reused for the next image |
+| Page | Numbers, lines, paper, legend | In this browser, reused for the next image |
+| My changes | Crop, drawn regions, detail marks, colour and region edits | With the open image only |
+
+A *style* (Kids, Standard, Detailed) is a starting point. The *detail level* moves all region settings together. A setting
+counts as "changed" when it differs from what the style and level give it, and each one, each section and the whole panel
+can be put back. "Reset to defaults" never touches the user's changes to the image.
+
 ## Decisions
 
+- **A chosen number colour is always used.** Where it would be hard to read on a coloured region it gets a thin edge.
+- **Removing a colour** gives each of its regions the remaining colour closest to what the image shows there.
 - **Sizes are in millimetres on paper.** Pixels say nothing about whether a pencil fits.
 - **User input is stored in original-image coordinates.** It survives crop, flip, rotation and working-size changes.
 - **Edits remember places, not region ids.** On each conversion they are matched to the regions now covering that place.

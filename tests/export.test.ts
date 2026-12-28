@@ -33,6 +33,12 @@ describe('pages', () => {
     expect(svg).toContain('stroke="#123456" stroke-width="0.7"')
     expect(svg).toMatch(/font-weight="700" fill="#654321"/)
   })
+  it('keeps the chosen number colour on coloured regions, adding an edge only where needed', () => {
+    const nums = buildPages(r, params({ fill: 'full', numberColor: '#ff0000' })).pages[0].items.filter((i) => i.t === 'text' && i.region !== undefined)
+    expect(nums.every((i) => i.t === 'text' && i.color === '#ff0000')).toBe(true)
+    expect(nums.some((i) => i.t === 'text' && i.halo)).toBe(true)
+    expect(nums.some((i) => i.t === 'text' && !i.halo)).toBe(true)
+  })
   it('a version on other paper keeps the same regions', () => {
     const pl = new Pipeline(), main = project({ minArea: 40 })
     pl.setImage(noisy())

@@ -8,7 +8,7 @@ export interface EditedState {
   count: number
   color: Int32Array
   drawn: Uint8Array
-  palette: { hex: string; origin: PaletteEntry['origin']; editId?: string }[]
+  palette: { hex: string; origin: PaletteEntry['origin']; editId?: string; joined?: boolean }[]
   issues: { id: string; message: string }[]
 }
 
@@ -22,7 +22,7 @@ const IDENTICAL = 1
  */
 export function applyEdits(
   base: Colored, W: number, H: number, group: Int32Array, singles: Set<number>,
-  palette: EditedState['palette'], edits: Edit[], view: Params,
+  palette: EditedState['palette'], edits: Edit[], view: Params, lab: Float32Array,
 ): EditedState {
   const map = Int32Array.from(base.map), N = W * H
   const color = Array.from(base.color), gid: number[] = new Array(base.count).fill(0), area: number[] = new Array(base.count).fill(0)
@@ -30,19 +30,19 @@ export function applyEdits(
   for (let i = 0; i < N; i++) { gid[map[i]] = group[i]; area[map[i]]++ }
   const drawnBase = gid.map((g) => singles.has(g))
   let nextGroup = -1
-  const pal = palette.map((p) => ({ ...p, lab: hexToLab(p.hex) }))
+  const pal = palette.map((p) => ({ ...p, lab: hexToLab(p.hex), gone: false }))
   const issues: EditedState['issues'] = []
 
   const slot = (hex: string, tolerance: number, editId: string): number => {
     const lab = hexToLab(hex)
     const k = closest(lab)
     if (k >= 0 && deltaE(pal[k].lab, lab) <= tolerance) return k
-    pal.push({ hex, lab, origin: 'edited', editId })
+    pal.push({ hex, lab, origin: 'edited', editId, gone: false })
     return pal.length - 1
   }
   const closest = (lab: Lab) => {
     let b = -1, bd = Infinity
-    pal.forEach((p, k) => { const d = deltaE(p.lab, lab); if (d < bd) { bd = d; b = k } })
+    pal.forEach((p, k) => { const d = p.gone ? Infinity : deltaE(p.lab, lab); if (d < bd) { bd = d; b = k } })
     return b
   }
   const pixel = (p: Pt): number => {
@@ -78,13 +78,28 @@ export function applyEdits(
       const from = hexToLab(e.from), k = closest(from)
       if (k < 0 || deltaE(pal[k].lab, from) > SAME_SLOT) { issues.push({ id: e.id, message: 'The original colour is no longer in the palette.' }); continue }
       const lab = hexToLab(e.to)
-      const j = pal.findIndex((p, q) => q !== k && deltaE(p.lab, lab) <= IDENTICAL)
+      const j = pal.findIndex((p, q) => q !== k && !p.gone && deltaE(p.lab, lab) <= IDENTICAL)
       if (j >= 0) {
         // Same as an existing colour: the two become one, and touching regions join
         for (let r = 0; r < color.length; r++) if (color[r] === k) { color[r] = j; free[r] = true }
         pal[j].origin = 'edited'
         pal[j].editId = e.id
-      } else pal[k] = { hex: e.to, lab, origin: 'edited', editId: e.id }
+        pal[j].joined = true
+        pal[k].gone = true
+      } else pal[k] = { hex: e.to, lab, origin: 'edited', editId: e.id, gone: false }
+    } else if (e.kind === 'remove') {
+      const from = hexToLab(e.color), k = closest(from)
+      if (k < 0 || deltaE(pal[k].lab, from) > SAME_SLOT) { issues.push({ id: e.id, message: 'This colour is no longer in the palette.' }); continue }
+      if (pal.filter((p, q) => !p.gone && color.includes(q)).length < 2) { issues.push({ id: e.id, message: 'The last colour cannot be removed.' }); continue }
+      pal[k].gone = true
+      // Each region takes the remaining colour closest to what the image shows there
+      const mean = new Float64Array(color.length * 4)
+      for (let i = 0; i < N; i++) if (color[map[i]] === k) { const m = map[i] * 4; mean[m]++; for (let c = 0; c < 3; c++) mean[m + 1 + c] += lab[i * 3 + c] }
+      for (let r = 0; r < color.length; r++) if (color[r] === k) {
+        const n = mean[r * 4] || 1
+        color[r] = closest([mean[r * 4 + 1] / n, mean[r * 4 + 2] / n, mean[r * 4 + 3] / n])
+        free[r] = true
+      }
     } else if (e.kind === 'region') {
       const f = find(e.at)
       if (typeof f === 'string') { issues.push({ id: e.id, message: f }); continue }
@@ -149,7 +164,7 @@ export function applyEdits(
   const usedBy = new Set(from.map((r) => color[r]))
   const index = new Map<number, number>()
   const outPal: EditedState['palette'] = []
-  pal.forEach(({ lab: _, ...p }, k) => { if (usedBy.has(k)) { index.set(k, outPal.length); outPal.push(p) } })
+  pal.forEach(({ lab: _, gone: __, ...p }, k) => { if (usedBy.has(k)) { index.set(k, outPal.length); outPal.push(p) } })
   return {
     map, count: from.length, color: Int32Array.from(from, (r) => index.get(color[r])!),
     drawn: Uint8Array.from(drawn), palette: outPal, issues,

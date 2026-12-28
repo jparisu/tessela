@@ -152,7 +152,7 @@ export class Pipeline {
     // 5. The user's own changes
     const kEdit = JSON.stringify([kClean, edits])
     const done = step('edits', s.edit, kEdit, () =>
-      applyEdits(clean, W, H, group, singles, palette.map((c) => ({ hex: c.hex, origin: c.locked ? 'locked' as const : 'auto' as const })), edits, p))
+      applyEdits(clean, W, H, group, singles, palette.map((c) => ({ hex: c.hex, origin: c.locked ? 'locked' as const : 'auto' as const })), edits, p, lab))
 
     // 6. Outlines and numbers
     const smoothness = Math.round((p.outlineSmooth / 100) ** 1.5 * 60)

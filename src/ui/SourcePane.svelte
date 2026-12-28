@@ -115,9 +115,10 @@
       const d = picture.getContext('2d')!.getImageData(x, y, 3, 3).data, s = [0, 0, 0]
       for (let i = 0; i < 36; i++) if (i % 4 < 3) s[i % 4] += d[i] / 9
       const hex = toHex(s.map(Math.round) as [number, number, number]), q = app.project.params
+      app.tab = 'picture'; app.sections.colours = true // where the picked colour appears
       if (!q.lockedColors.includes(hex)) app.patch({ lockedColors: [...q.lockedColors, hex], colorMode: q.colorMode === 'auto' ? 'mixed' : q.colorMode })
       app.say(`Added ${hex} to your colours.`)
-    } else if (tool === 'pan') app.selected = app.toOriginal(p)
+    } else if (tool === 'pan') app.select(p)
   }
   function key(e: KeyboardEvent) {
     if (e.key === 'Escape') { if (tool === 'crop') app.endCrop(false); else if (line.length) line = []; else app.sourceTool = 'pan' }
@@ -155,7 +156,7 @@
       if (res && sel >= 0) {
         ctx.save(); ctx.scale(W / res.width, H / res.height); ctx.beginPath()
         for (const a of res.arcs) if (a.l === sel || a.r === sel) for (let i = 0; i < a.pts.length; i += 2) i ? ctx.lineTo(a.pts[i], a.pts[i + 1]) : ctx.moveTo(a.pts[0], a.pts[1])
-        ctx.restore(); twoTone('#c8471f')
+        ctx.restore(); twoTone('#111111')
       }
       if (l.length) {
         if (isBrush) mark(l, brushSize * Math.max(W, H), tool)

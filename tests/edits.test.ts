@@ -40,6 +40,26 @@ describe('changing colours', () => {
   })
 })
 
+describe('removing a colour', () => {
+  it('gives its regions the closest remaining colours', () => {
+    const r = run(img, project({}, { edits: [{ id: '1', kind: 'remove', color: hexAt(base, ...WHITE) }] }))
+    expect(r.issues).toEqual([])
+    expect(r.palette.length).toBe(base.palette.length - 1)
+    expect(r.palette.map((c) => c.hex)).not.toContain(hexAt(base, ...WHITE))
+    expect(hexAt(r, ...RED)).toBe(hexAt(base, ...RED))
+  })
+  it('never removes the last one', () => {
+    const edits: Edit[] = base.palette.map((c, i) => ({ id: String(i), kind: 'remove', color: c.hex }))
+    const r = run(img, project({}, { edits }))
+    expect(r.palette.length).toBe(1)
+    expect(r.issues.map((i) => i.id)).toEqual([String(base.palette.length - 1)])
+  })
+  it('marks a colour that another one was changed into', () => {
+    const r = run(img, project({}, { edits: [{ id: '1', kind: 'palette', from: hexAt(base, ...BLUE), to: hexAt(base, ...RED) }] }))
+    expect(r.palette.find((c) => c.hex === hexAt(base, ...RED))?.joined).toBe(true)
+  })
+})
+
 describe('merge and split', () => {
   it('merges two touching regions into the first one', () => {
     const r = run(img, project({}, { edits: [{ id: '1', kind: 'merge', into: at(...RED), from: at(...GREEN) }] }))

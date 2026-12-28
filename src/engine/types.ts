@@ -3,7 +3,13 @@ export type Pt = [number, number]
 
 export type Method = 'edges' | 'smooth-kmeans' | 'meanshift' | 'kmeans'
 
+export type Style = 'kids' | 'standard' | 'detailed'
+
 export interface Params {
+  /** Starting point for the other settings; the engine itself does not read these two */
+  style: Style
+  /** Master detail level, 0..100. Moving it sets every region setting in {@link LEVEL_KEYS} */
+  level: number
   // Source image
   rotate: 0 | 90 | 180 | 270
   flipH: boolean
@@ -79,6 +85,7 @@ export interface Samples {
 
 export type Edit =
   | { id: string; kind: 'palette'; from: string; to: string }
+  | { id: string; kind: 'remove'; color: string }
   | { id: string; kind: 'region'; at: Samples; color: string; snap: boolean }
   | { id: string; kind: 'merge'; into: Samples; from: Samples }
   | { id: string; kind: 'split'; at: Samples; line: Pt[] }
@@ -123,6 +130,8 @@ export interface PaletteEntry {
   /** 'auto' was chosen by the app, 'locked' comes from the parameters, 'edited' from a manual change */
   origin: 'auto' | 'locked' | 'edited'
   editId?: string
+  /** Another colour was changed into this one */
+  joined?: boolean
 }
 
 export interface Result {

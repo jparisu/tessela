@@ -1,77 +1,83 @@
 <script lang="ts">
   import { contrast, normaliseHex } from '../engine/color'
+  import Help from './Help.svelte'
   import Icon from './Icon.svelte'
   import { app } from './state.svelte'
 
-  let editing = $state<number | null>(null)
-  let text = $state('')
   const r = $derived(app.result)
   const ink = (h: string) => (contrast('#ffffff', h) > contrast('#111111', h) ? '#ffffff' : '#111111')
   const region = $derived(r && app.selectedRegion >= 0 ? r.regions[app.selectedRegion] : null)
-  const current = $derived(region ? region.color : editing)
-  const swatch = $derived(r && current !== null ? r.palette[current] : null)
-  $effect(() => { text = swatch?.hex ?? '' })
-  $effect(() => { if (region) editing = null })
-  $effect(() => { app.highlightColor = region ? null : editing })
+  const index = $derived(region ? region.color : app.pickedIndex)
+  const colour = $derived(r && index >= 0 ? r.palette[index] : null)
+  const many = (n: number) => `${n} region${n === 1 ? '' : 's'}`
 
-  function use(hex: string, fromPalette: boolean) {
-    if (!r || current === null || hex === swatch?.hex) return
-    if (region) app.recolourRegion(app.selectedRegion, hex, fromPalette)
-    else { app.replaceColour(current, hex); if (fromPalette) editing = null }
-  }
-  function tapSwatch(i: number) {
-    if (region) use(r!.palette[i].hex, true)
-    else editing = editing === i ? null : i
-  }
+  let text = $state('')
+  $effect(() => { text = colour?.hex ?? '' })
+  const change = (hex: string, live = false, existing = false) => (region ? app.recolourRegion(hex, existing, live) : app.replaceColour(hex, existing))
   function typed() {
     const h = normaliseHex(text)
-    if (h) use(h, false)
-    else text = swatch?.hex ?? ''
+    if (h) change(h)
+    else text = colour?.hex ?? ''
   }
 </script>
 
 {#if r}
   <div class="bar">
-    <div class="swatches" role="group" aria-label={region ? 'Choose a colour for the selected region' : 'Colours'}>
-      {#each r.palette as c, i}
-        <button style:background={c.hex} style:color={ink(c.hex)} aria-pressed={current === i} class={current === i ? 'on' : ''}
-          title={`${i + 1}: ${c.hex}, ${c.regions} region${c.regions === 1 ? '' : 's'}${c.origin === 'locked' ? ', from your colours' : c.origin === 'edited' ? ', changed by you' : ''}`}
-          onclick={() => tapSwatch(i)}>{i + 1}{#if c.origin !== 'auto'}<b aria-hidden="true"></b>{/if}</button>
-      {/each}
-    </div>
-    {#if swatch && current !== null}
-      <div class="edit">
-        <strong>{region ? `Selected region: number ${current + 1}` : `Colour ${current + 1}, ${swatch.regions} region${swatch.regions === 1 ? '' : 's'}`}</strong>
-        <span class="soft">{region ? 'Pick a number above, or another colour:' : 'Change it everywhere:'}</span>
-        <input type="color" value={swatch.hex} aria-label="Colour" onchange={(e) => use(e.currentTarget.value, false)} />
-        <input type="text" bind:value={text} aria-label="Colour code" size="8" onchange={typed} />
-        {#if !region}
-          <label class="soft">or join with
-            <select value="" aria-label="Join with another colour" onchange={(e) => use(r!.palette[+e.currentTarget.value].hex, true)}>
-              <option value="" disabled>number…</option>
-              {#each r.palette as c, i}{#if i !== current}<option value={i}>{i + 1}</option>{/if}{/each}
-            </select></label>
-          {#if swatch.editId}<button onclick={() => { app.removeEdit(swatch!.editId!); editing = null }}>Undo this change</button>{/if}
+    {#if colour}
+      <div class="card" role="dialog" aria-label={region ? 'Selected region' : `Colour ${index + 1}`}>
+        <div class="title"><span class="big" style:background={colour.hex} style:color={ink(colour.hex)}>{index + 1}</span>
+          <div><strong>{region ? 'Selected region' : `Colour ${index + 1}`}</strong>
+            <small>{region ? `Uses colour ${index + 1}. Only this region changes.` : `Used in ${many(colour.regions)}${colour.regions > 1 ? '. All of them change' : ''}.`}</small></div>
+          <button class="icon" aria-label="Close" title="Close" onclick={() => app.deselect()}><Icon name="close" size={16} /></button></div>
+        <div class="line"><span>Change to</span>
+          <input type="color" value={colour.hex} aria-label="New colour" oninput={(e) => change(e.currentTarget.value, true)} />
+          <input type="text" bind:value={text} aria-label="Colour code" size="8" onchange={typed} onkeydown={(e) => { if (e.key === 'Enter') typed() }} /></div>
+        {#if r.palette.length > 1}
+          <div class="line top"><span>{region ? 'Or use' : 'Or join with'}</span>
+            <div class="mini">{#each r.palette as c, i}{#if i !== index}<button style:background={c.hex} style:color={ink(c.hex)} aria-label={`${region ? 'Use' : 'Join with'} colour ${i + 1}`} onclick={() => change(c.hex, false, true)}>{i + 1}</button>{/if}{/each}</div></div>
+          {#if region}<div class="line"><button onclick={() => app.pick(index)}>Change colour {index + 1} everywhere instead</button></div>
+          {:else}<div class="line"><button class="remove" onclick={() => app.removeColour()}><Icon name="trash" size={15} />Remove this colour</button><Help about="Remove this colour" text="Its regions take the closest of the remaining colours. Touching regions that end up with the same colour become one." /></div>{/if}
         {/if}
-        <button class="icon" aria-label="Close" title="Close" onclick={() => { app.selected = null; editing = null }}><Icon name="close" size={15} /></button>
       </div>
     {/if}
-    <p class="soft" role="status">{r.regions.length} regions, {r.palette.length} colours{r.palette.length < app.project.params.maxColors ? ` (maximum ${app.project.params.maxColors})` : ''}{r.unlabelled ? `, ${r.unlabelled} too small for a number` : ''}
-      {#if r.issues.length}<span class="warn">{r.issues.length} of your changes no longer {r.issues.length === 1 ? 'fits' : 'fit'}. See "Your changes".</span>{/if}</p>
+    <div class="heading"><strong>Colours on this page</strong><Help about="Colours on this page" text="Click a colour to change it, join it with another or remove it. Click a region in the picture to change only that region. A dot marks colours you chose or changed." />
+      <span class="soft" role="status">{many(r.regions.length)}, {r.palette.length} colours{r.unlabelled ? `, ${r.unlabelled} too small for a number` : ''}</span></div>
+    <div class="swatches" role="group" aria-label="Colours on this page">
+      {#each r.palette as c, i}
+        <button style:background={c.hex} style:color={ink(c.hex)} class={!region && index === i ? 'on' : ''} aria-pressed={!region && index === i}
+          title={`${i + 1}: ${c.hex}, ${many(c.regions)}${c.origin === 'locked' ? ', from your colours' : c.origin === 'edited' ? ', changed by you' : ''}. Click to change`}
+          onclick={() => (!region && index === i ? app.deselect() : app.pick(i))}>{i + 1}{#if c.origin !== 'auto'}<b aria-hidden="true"></b>{/if}</button>
+      {/each}
+    </div>
+    {#if r.issues.length}<p class="warn">{r.issues.length} of your changes no longer {r.issues.length === 1 ? 'fits' : 'fit'}. <button onclick={() => (app.tab = 'mine')}>Show</button></p>{/if}
   </div>
 {/if}
 
 <style>
-  .bar { border-top: 1px solid var(--line); padding: 8px 12px; display: grid; gap: 7px }
-  .swatches { display: flex; flex-wrap: wrap; gap: 4px; max-height: 118px; overflow-y: auto; padding: 3px }
-  .swatches button { width: 36px; padding: 0; font-weight: 650; border-color: color-mix(in srgb, var(--ink) 30%, transparent); position: relative }
+  .bar { border-top: 1px solid var(--line); padding: 8px 12px 10px; display: grid; gap: 4px; position: relative; background: var(--panel) }
+  .heading { display: flex; align-items: center; gap: 7px; flex-wrap: wrap }
+  .soft { color: var(--soft); font-size: 12.5px; margin-left: auto }
+  .swatches { display: flex; flex-wrap: wrap; gap: 5px; max-height: 118px; overflow-y: auto; padding: 4px }
+  .swatches button, .mini button { font-weight: 650; padding: 0; border-color: color-mix(in srgb, var(--ink) 30%, transparent) }
+  .swatches button { width: 36px; position: relative }
+  .swatches button:hover, .mini button:hover { outline: 2px solid var(--focus); outline-offset: 1px }
   .swatches button.on { outline: 3px solid var(--accent); outline-offset: 1px }
+  .mini { display: flex; flex-wrap: wrap; gap: 4px; flex: 1; max-height: 100px; overflow-y: auto; padding: 3px }
+  .mini button { width: 28px; min-height: 28px; font-size: 12.5px }
   b { position: absolute; right: 3px; top: 3px; width: 6px; height: 6px; border-radius: 50%; background: currentColor }
-  .edit { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center }
-  .edit label { display: flex; align-items: center; gap: 6px }
-  .edit select { width: auto }
-  .edit .icon { margin-left: auto }
-  .soft { color: var(--soft) }
-  p { font-size: 12.5px }
-  .warn { color: var(--warn); font-weight: 600 }
+  /* In the flow, never over the picture: the selected region must stay visible */
+  .card { display: flex; flex-wrap: wrap; gap: 9px 18px; align-items: center; padding-bottom: 9px; margin-bottom: 4px; border-bottom: 1px solid var(--line); position: relative }
+  .title { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; flex: 1 1 100% }
+  .big { width: 40px; height: 40px; border-radius: 8px; display: grid; place-items: center; font-weight: 700; font-size: 17px; border: 1px solid var(--line) }
+  small { display: block; color: var(--soft); font-size: 12.5px }
+  .line { display: flex; align-items: center; gap: 8px }
+  .line.top { align-items: flex-start }
+  .line.top > span { padding-top: 7px }
+  .line.top { flex: 1 1 260px }
+  .line > span { flex: none; color: var(--soft) }
+  .remove { display: flex; align-items: center; gap: 7px; color: var(--warn) }
+  /* Little room: the card takes the place of the colour list */
+  @media (max-width: 900px) { .card + .heading, .card + .heading + .swatches { display: none } .card { border: 0; margin: 0; padding: 0; gap: 7px 14px } }
+  .warn { color: var(--warn); font-weight: 600; font-size: 12.5px }
+  .warn button { min-height: 24px; padding: 0 8px }
 </style>

@@ -1,5 +1,5 @@
 import { parseHex } from '../engine/color'
-import { CAP, FONT, type Item, type Page } from './scene'
+import { CAP, FONT, HALO, type Item, type Page } from './scene'
 
 const n = (v: number) => String(+v.toFixed(3))
 /** Helvetica digit advance, as a fraction of the font size (identical for regular and bold) */
@@ -17,7 +17,7 @@ export function toSvg(page: Page): string {
       }).join('')
       out.push(`<path d="${d}" fill="${i.fill ?? 'none'}"${i.fill ? ' fill-rule="evenodd"' : ''}${i.stroke ? ` stroke="${i.stroke}" stroke-width="${n(i.width!)}" stroke-linejoin="round" stroke-linecap="round"` : ''}${i.dash ? ` stroke-dasharray="${i.dash.map(n).join(' ')}"` : ''}/>`)
     } else {
-      out.push(`<text x="${n(i.x)}" y="${n(i.y + i.h / 2)}" font-family='${FONT}' font-size="${n(i.h / CAP)}"${i.bold ? ' font-weight="700"' : ''} fill="${i.color}"${i.left ? '' : ' text-anchor="middle"'}>${i.text}</text>`)
+      out.push(`<text x="${n(i.x)}" y="${n(i.y + i.h / 2)}" font-family='${FONT}' font-size="${n(i.h / CAP)}"${i.bold ? ' font-weight="700"' : ''}${i.halo ? ` stroke="${i.halo}" stroke-width="${n(i.h * HALO)}" stroke-linejoin="round" paint-order="stroke"` : ''} fill="${i.color}"${i.left ? '' : ' text-anchor="middle"'}>${i.text}</text>`)
     }
   }
   out.push('</svg>')
@@ -50,6 +50,7 @@ export function drawItem(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderin
     ctx.scale(k, k)
     ctx.font = `${i.bold ? '700' : '400'} 100px ${FONT}`
     ctx.textAlign = i.left ? 'left' : 'center'
+    if (i.halo) { ctx.strokeStyle = i.halo; ctx.lineWidth = HALO * CAP * 100; ctx.lineJoin = 'round'; ctx.setLineDash([]); ctx.strokeText(i.text, 0, 0) }
     ctx.fillStyle = i.color
     ctx.fillText(i.text, 0, 0)
     ctx.restore()
@@ -99,7 +100,9 @@ export function toPdf(pages: Page[]): Uint8Array<ArrayBuffer> {
         s.push(it.fill && it.stroke ? 'B*' : it.fill ? 'f*' : 'S')
       } else {
         const f = it.h / CAP
-        s.push(`BT /${it.bold ? 'F2' : 'F1'} ${n(f)} Tf ${rgb(it.color)} rg 1 0 0 -1 ${n(it.left ? it.x : it.x - width(it) / 2)} ${n(it.y + it.h / 2)} Tm (${it.text}) Tj ET`)
+        const show = `/${it.bold ? 'F2' : 'F1'} ${n(f)} Tf 1 0 0 -1 ${n(it.left ? it.x : it.x - width(it) / 2)} ${n(it.y + it.h / 2)} Tm (${it.text}) Tj ET`
+        if (it.halo) s.push(`${rgb(it.halo)} RG ${n(it.h * HALO)} w [] 0 d BT 1 Tr ${show}`)
+        s.push(`BT 0 Tr ${rgb(it.color)} rg ${show}`)
       }
     }
     const body = s.join('\n')
