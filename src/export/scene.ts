@@ -1,5 +1,5 @@
 import { ringPoints } from '../engine/contours'
-import { contrast, tintHex } from '../engine/color'
+import { contrast, parseHex, tintHex } from '../engine/color'
 import { layout, type Layout } from '../engine/paper'
 import { artPixels } from '../engine/geometry'
 import type { Params, Result } from '../engine/types'
@@ -53,14 +53,14 @@ export function buildPages(r: Result, p: Params, source?: { width: number; heigh
   const w = p.lineWidth
   const dash = p.lineStyle === 'dashed' ? [Math.max(1.2, w * 4), Math.max(0.8, w * 2.5)] : p.lineStyle === 'dotted' ? [0, Math.max(0.6, w * 2.2)] : undefined
   const inner = r.arcs.filter((a) => a.l >= 0 && a.r >= 0)
-  if (inner.length) items.push({ t: 'path', subs: inner.map((a) => {
+  if (p.lines && inner.length) items.push({ t: 'path', subs: inner.map((a) => {
     const n = a.pts.length, closed = n > 4 && a.pts[0] === a.pts[n - 2] && a.pts[1] === a.pts[n - 1]
     const q = place(a.pts)
     return { p: closed ? q.subarray(0, n - 2) : q, closed }
   }), stroke: p.lineColor, width: w, dash })
   // Without a margin, half of the frame would fall outside the page
   const f = Math.max(0, w / 2 - Math.min(L.x, L.y))
-  if (p.frame) items.push({ t: 'path', subs: [rect(L.x + f, L.y + f, L.w - 2 * f, L.h - 2 * f)], stroke: p.lineColor, width: w })
+  if (p.lines && p.frame) items.push({ t: 'path', subs: [rect(L.x + f, L.y + f, L.w - 2 * f, L.h - 2 * f)], stroke: p.lineColor, width: w })
 
   if (p.numbers) {
     const lead: { p: ArrayLike<number>; closed: boolean }[] = [], dots: { p: ArrayLike<number>; closed: boolean }[] = []
@@ -84,12 +84,44 @@ export function buildPages(r: Result, p: Params, source?: { width: number; heigh
     const avail = L.pageH - L.margin - L.legend.y, rows = Math.ceil(r.palette.length / L.legend.cols)
     drawLegend(items, r, L.legend.x, L.legend.y, L.legend.cell, Math.min(L.legend.row, avail / rows), L.legend.cols)
   } else if (p.legend === 'page') {
-    const m = Math.max(L.margin, 8), cols = Math.max(1, Math.floor((L.pageW - 2 * m) / 32)), extra: Item[] = [{ t: 'path', subs: [rect(0, 0, L.pageW, L.pageH)], fill: '#ffffff' }]
-    const rows = Math.ceil(r.palette.length / cols)
-    drawLegend(extra, r, m, m, 32, Math.min(14, (L.pageH - 2 * m) / rows), cols)
-    pages.push({ w: L.pageW, h: L.pageH, items: extra, px })
+    pages.push(legendPage(r, L.pageW, L.pageH, L.margin, px))
   }
   return { pages, layout: L }
+}
+
+/** The four pages of an advanced download, from one conversion made with numbers. */
+export const PACK: { name: string; hint: string; changes?: Partial<Params> }[] = [
+  { name: 'finished', hint: 'Final colours, no lines or numbers', changes: { fill: 'full', lines: false, numbers: false, legend: 'none' } },
+  { name: 'lines', hint: 'Lines only', changes: { fill: 'none', lines: true, numbers: false, legend: 'none' } },
+  { name: 'lines and numbers', hint: 'Lines and numbers', changes: { fill: 'none', lines: true, numbers: true, legend: 'none' } },
+  { name: 'colours', hint: 'Colour legend with RGB values' },
+]
+export function buildPack(r: Result, p: Params, source?: { width: number; height: number }): Page[] {
+  const pictures = PACK.filter((x) => x.changes).map((x) => buildPages(r, { ...p, ...x.changes }, source).pages[0])
+  const { w, h, px } = pictures[0]
+  return [...pictures, legendPage(r, w, h, p.paper === 'image' ? 0 : p.margin, px)]
+}
+
+/** Width of a legend entry, and height of its small text, for an entry one unit high */
+const ENTRY = 4.5, SMALL = 0.2
+/** Every colour with its number, RGB values and hex code, as large as the page allows. */
+function legendPage(r: Result, w: number, h: number, margin: number, px?: Page['px']): Page {
+  const n = r.palette.length, m = Math.min(Math.max(margin, 8), Math.min(w, h) * 0.1), iw = w - 2 * m, ih = h - 2 * m
+  let row = 0, cols = 1
+  for (let c = 1; c <= n; c++) { const s = Math.min(20, iw / c / ENTRY, ih / Math.ceil(n / c)); if (s > row + 1e-9) { row = s; cols = c } }
+  const items: Item[] = [{ t: 'path', subs: [rect(0, 0, w, h)], fill: '#ffffff' }], rows = Math.ceil(n / cols), cell = Math.min(iw / cols, row * ENTRY * 1.25)
+  r.palette.forEach((c, i) => {
+    // Down each column first, the way a list is read
+    const x = m + Math.floor(i / rows) * cell, y = m + (i % rows) * row, s = row * 0.8, mid = y + s / 2
+    const text = (dx: number, y: number, size: number, text: string, bold = false) => items.push({ t: 'text', x: x + dx * row, y, h: size * row, text, color: '#222222', bold, left: true })
+    items.push({ t: 'path', subs: [rect(x, y, s, s)], fill: c.hex, stroke: '#8a8a8a', width: 0.12 })
+    text(0.98, mid, 0.4, String(i + 1), true)
+    text(1.78, mid - row * 0.18, SMALL, 'RGB ' + parseHex(c.hex).join(', '))
+    text(1.78, mid + row * 0.18, SMALL, c.hex.toUpperCase())
+  })
+  // A small source image would make the codes unreadable: this page may have more pixels than the picture
+  const k = px ? Math.max(1, Math.min(11 / ((SMALL * row * px.w) / w), 8000 / Math.max(px.w, px.h))) : 1
+  return { w, h, items, px: px && { w: Math.round(px.w * k), h: Math.round(px.h * k) } }
 }
 
 function drawLegend(items: Item[], r: Result, x: number, y: number, cell: number, row: number, cols: number) {

@@ -1,11 +1,13 @@
 <script lang="ts">
   import DownloadDialog from './DownloadDialog.svelte'
+  import Guide from './guide/Guide.svelte'
   import Icon from './Icon.svelte'
   import PaletteBar from './PaletteBar.svelte'
   import ParamsPanel from './ParamsPanel.svelte'
   import ResultPane from './ResultPane.svelte'
   import SourcePane from './SourcePane.svelte'
   import { drawnSample, loadSample, SAMPLES } from './client'
+  import type { Params } from '../engine/types'
   import { app } from './state.svelte'
 
   let picker: HTMLInputElement
@@ -16,15 +18,21 @@
   let paramsW = $state(330)
   let split = $state(0.44)
 
-  const take = (f?: File | null) => { if (f) void app.open(f, f.name) }
+  // The guide lies over the editor, so the work underneath stays as it is. Its address can be shared: #guide/settings
+  let hash = $state(location.hash)
+  const guide = $derived(hash.startsWith('#guide') ? hash.slice(7) : null)
+  $effect(() => { if (guide !== null) app.deselect() })
+  const leaveGuide = () => { if (guide !== null) location.hash = '' }
+
+  const take = (f?: File | null) => { if (f) { leaveGuide(); void app.open(f, f.name) } }
   // The balloon is drawn by the app; the rest come from src/samples
   const balloon = drawnSample()
   const thumb = document.createElement('canvas')
   thumb.width = 320; thumb.height = 240
   thumb.getContext('2d')!.drawImage(balloon, 0, 0, 320, 240)
-  const samples = [{ name: 'Balloon', thumb: thumb.toDataURL('image/jpeg', 0.85), get: async (): Promise<HTMLImageElement | HTMLCanvasElement> => balloon },
-    ...SAMPLES.map((s) => ({ name: s.name, thumb: s.url, get: () => loadSample(s.url) }))]
-  async function sample(s: (typeof samples)[number]) { try { await app.open(await s.get(), s.name) } catch (e) { app.fail(e) } }
+  const samples: { name: string; thumb: string; settings?: Partial<Params>; get: () => Promise<HTMLImageElement | HTMLCanvasElement> }[] = [{ name: 'Balloon', thumb: thumb.toDataURL('image/jpeg', 0.85), get: async () => balloon },
+    ...SAMPLES.map((s) => ({ name: s.name, thumb: s.url, settings: s.settings, get: () => loadSample(s.url) }))]
+  async function sample(s: (typeof samples)[number]) { leaveGuide(); try { await app.open(await s.get(), s.name, s.settings) } catch (e) { app.fail(e) } }
 
   async function save(name: string, data: Blob) {
     const a = document.createElement('a'), url = URL.createObjectURL(data)
@@ -34,7 +42,7 @@
   }
   function keys(e: KeyboardEvent) {
     const typing = (e.target as HTMLElement).matches?.('input[type=text], input[type=number]')
-    if ((e.ctrlKey || e.metaKey) && !typing) {
+    if ((e.ctrlKey || e.metaKey) && !typing && guide === null) {
       const k = e.key.toLowerCase()
       if (k === 'z') { e.preventDefault(); if (e.shiftKey) app.redo(); else app.undo() }
       if (k === 'y') { e.preventDefault(); app.redo() }
@@ -81,13 +89,14 @@
   })
 </script>
 
-<svelte:window onkeydown={keys} onpaste={pasteImage} ondragover={(e) => { e.preventDefault(); over = true }} ondragleave={(e) => { if (!e.relatedTarget) over = false }} ondrop={drop} />
+<svelte:window onhashchange={() => (hash = location.hash)} onkeydown={keys} onpaste={pasteImage} ondragover={(e) => { e.preventDefault(); over = true }} ondragleave={(e) => { if (!e.relatedTarget) over = false }} ondrop={drop} />
 <input bind:this={picker} type="file" accept="image/*" hidden onchange={(e) => { take(e.currentTarget.files?.[0]); e.currentTarget.value = '' }} />
 
 <div class="app">
   <header>
-    <h1><svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><path d="M3 3h12l-4 11-8 2z" fill="#f6b73c" /><path d="M17 3h12v10l-15 1z" fill="#f4efe2" /><path d="M3 19l8-3 6 13H3z" fill="#e2603a" /><path d="M14 16l15-1v14H20z" fill="#6cc0b5" /></svg>Tessela</h1>
-    {#if app.image}
+    <h1><svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><path d="M3 3h12l-4 11-8 2z" fill="#f6b73c" /><path d="M17 3h12v10l-15 1z" fill="#f4efe2" /><path d="M3 19l8-3 6 13H3z" fill="#e2603a" /><path d="M14 16l15-1v14H20z" fill="#6cc0b5" /></svg><span>Tessela</span></h1>
+    <nav class="places" aria-label="Main"><a href="#top" aria-current={guide === null ? 'page' : undefined}><Icon name="edit" /><span>Create</span></a><a href="#guide" aria-current={guide !== null ? 'page' : undefined}><Icon name="book" /><span>Guide</span></a></nav>
+    {#if app.image && guide === null}
       <button class="icon" title="Undo (Ctrl+Z)" aria-label="Undo" disabled={!app.canUndo} onclick={() => app.undo()}><Icon name="undo" /></button>
       <button class="icon" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled={!app.canRedo} onclick={() => app.redo()}><Icon name="redo" /></button>
       <span class="zoom"><button class="icon" title="Zoom out" aria-label="Zoom out" onclick={() => zoom(1 / 1.4)}><Icon name="zoomOut" /></button>
@@ -100,6 +109,8 @@
     {/if}
   </header>
 
+  <div class="work">
+  <div class="editor" inert={guide !== null}>
   {#if app.image}
     <nav class="tabs" aria-label="Picture"><button aria-pressed={app.pane === 'source'} onclick={() => (app.pane = 'source')}>Original</button><button aria-pressed={app.pane === 'result'} onclick={() => (app.pane = 'result')}>Result</button></nav>
     <main class={[(app.selectedRegion >= 0 || app.pickedIndex >= 0) && 'editing']} bind:this={main} style:--cols={columns} data-tab={app.pane}>
@@ -132,10 +143,14 @@
         <div><button class="primary" onclick={() => picker.click()} disabled={app.loading}>{app.loading ? 'Opening…' : 'Choose an image'}</button></div>
         <p id="samples">Or try a sample:</p>
         <ul aria-labelledby="samples">{#each samples as s}<li><button onclick={() => sample(s)} disabled={app.loading}><img src={s.thumb} alt="" loading="lazy" />{s.name}</button></li>{/each}</ul>
+        <p>First time here? <a href="#guide">Follow the tutorial</a></p>
         <small>Your image stays on this device. Nothing is uploaded.</small>
       </div>
     </main>
   {/if}
+  </div>
+  {#if guide !== null}<Guide place={guide} sample={() => sample(samples[1])} />{/if}
+  </div>
 
   {#if over && app.image}<div class="overlay">Drop to open this image</div>{/if}
   {#if app.message}<div class={['toast', app.message.error && 'error']} role={app.message.error ? 'alert' : 'status'}>{app.message.text}<button class="icon" aria-label="Dismiss" onclick={() => (app.message = null)}><Icon name="close" size={15} /></button></div>{/if}
@@ -157,6 +172,12 @@
   .zoom { display: flex; align-items: center; margin-left: 8px }
   .zoom output { min-width: 44px; text-align: center; font-variant-numeric: tabular-nums }
   .grow { flex: 1 }
+  .places { display: flex; gap: 2px; align-self: stretch; margin: -7px 6px -7px 0 }
+  .places a { display: flex; align-items: center; gap: 7px; padding: 3px 12px 0; color: inherit; text-decoration: none; font-weight: 600; border-bottom: 3px solid transparent; opacity: .8 }
+  .places a:hover { background: rgb(255 255 255 / .12); opacity: 1 }
+  .places a[aria-current] { border-bottom-color: #f6b73c; opacity: 1 }
+  .work { flex: 1; min-height: 0; position: relative }
+  .editor { height: 100%; display: flex; flex-direction: column }
   main:not(.start) { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--cols); grid-template-rows: minmax(0, 1fr) }
   .panel { background: var(--panel); display: flex; flex-direction: column; min-height: 0; overflow: hidden }
   .head { display: flex; align-items: center; justify-content: space-between; padding: 4px 6px 4px 14px; border-bottom: 1px solid var(--line) }
@@ -168,9 +189,9 @@
   .grip:hover, .grip:focus-visible { background: var(--focus); outline: 0 }
   .tabs { display: none }
   .start { flex: 1; display: grid; place-items: center; padding: 20px; overflow: auto }
-  .drop { background: var(--panel); border: 2px dashed color-mix(in srgb, var(--soft) 60%, transparent); border-radius: 16px; padding: clamp(20px, 5vw, 48px); text-align: center; display: grid; gap: 14px; justify-items: center; max-width: 620px; width: 100% }
+  .drop { background: var(--panel); border: 2px dashed color-mix(in srgb, var(--soft) 60%, transparent); border-radius: 16px; padding: clamp(20px, 3.5vw, 36px); text-align: center; display: grid; gap: 12px; justify-items: center; max-width: 620px; width: 100% }
   .drop.over { border-color: var(--accent) }
-  .drop svg { width: min(340px, 100%) }
+  .drop svg { width: min(270px, 100%) }
   .drop h2 { font-size: clamp(24px, 4vw, 34px); line-height: 1.1; text-wrap: balance }
   .drop div { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center }
   .drop div button { padding: 10px 18px }
@@ -180,7 +201,7 @@
   .drop p, .drop small { color: var(--soft); font-size: 15px }
   .drop small { font-size: 13px }
   .overlay { position: fixed; inset: 0; background: rgb(13 92 95 / .85); color: #fff; display: grid; place-items: center; font-size: 26px; font-weight: 600; pointer-events: none; z-index: 5 }
-  .toast { position: fixed; left: 50%; top: 60px; transform: translateX(-50%); background: var(--ink); color: var(--panel); border-radius: 9px; padding: 6px 6px 6px 16px; display: flex; align-items: center; gap: 8px; max-width: calc(100vw - 24px); z-index: 6 }
+  .toast { position: fixed; width: max-content; left: 50%; top: 60px; transform: translateX(-50%); background: var(--ink); color: var(--panel); border-radius: 9px; padding: 6px 6px 6px 16px; display: flex; align-items: center; gap: 8px; max-width: calc(100vw - 24px); z-index: 6 }
   .toast.error { background: #a3260f; color: #fff }
   .toast button { color: inherit }
   .toast button:hover:not(:disabled) { background: rgb(128 128 128 / .3) }
@@ -205,8 +226,12 @@
     [data-tab='result'] .source, [data-tab='source'] .result { display: none }
     .source .head, .result .head { display: none }
     header button span, .zoom { display: none }
+    /* With an image open there is only room for the way to the guide */
+    header:has(.open) .places a[aria-current], header:has(.open) .places span { display: none }
+    header:has(.open) .places a { padding-inline: 10px }
     header button:not(.icon) { flex: none; padding: 6px 12px }
     main:not(.start):not(.editing) { grid-template-rows: minmax(0, 64fr) minmax(0, 36fr) }
     h1 { margin-right: 4px }
   }
+  @media (max-width: 400px) { header:has(.open) h1 span { display: none } }
 </style>

@@ -1,5 +1,6 @@
 import type { Reply, Request } from '../engine/worker'
 import type { RGBA } from '../engine/prepare'
+import { SETTINGS } from '../samples/settings'
 
 type Body = Request extends infer R ? (R extends Request ? Omit<R, 'id'> : never) : never
 
@@ -56,10 +57,10 @@ export function toCanvas(img: RGBA): HTMLCanvasElement {
   return c
 }
 
-/** Everything in src/samples, titled by file name: "02-red-fox.jpg" is "Red fox". */
+/** Everything in src/samples, titled by file name: "02-red-fox.jpg" is "Red fox". `settings` are those that suit it. */
 export const SAMPLES = Object.entries(import.meta.glob<string>('../samples/*.{jpg,jpeg,png,webp}', { eager: true, query: '?url', import: 'default' }))
   .sort(([a], [b]) => a.localeCompare(b, 'en', { numeric: true }))
-  .map(([path, url]) => { const t = path.replace(/^.*\/|\.\w+$/g, '').replace(/^\d+[-_ ]*/, '').replace(/[-_]+/g, ' '); return { url, name: t.charAt(0).toUpperCase() + t.slice(1) } })
+  .map(([path, url]) => { const file = path.replace(/^.*\/|\.\w+$/g, ''), t = file.replace(/^\d+[-_ ]*/, '').replace(/[-_]+/g, ' '); return { url, settings: SETTINGS[file] ?? {}, name: t.charAt(0).toUpperCase() + t.slice(1) } })
 export async function loadSample(url: string): Promise<HTMLImageElement> {
   const img = new Image()
   img.src = url

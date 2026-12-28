@@ -61,6 +61,8 @@
   {/each}
 {/snippet}
 
+{#snippet stored()}<p class="stored">{app.lent ? 'Some settings came with this sample. Only those you change are kept for your next image.' : 'Remembered in this browser and used for your next image too.'}</p>{/snippet}
+
 {#snippet editRow(e: Edit)}
   <li class={issue(e.id) ? 'bad' : ''}>
     <span>
@@ -91,7 +93,7 @@
           <div class="segments" role="group" aria-label="Style">
             {#each STYLES as s}<button aria-pressed={p.style === s.id} onclick={() => app.applyStyle(s.id)}>{s.name}</button>{/each}
           </div>
-          <p class="note">{STYLES.find((s) => s.id === p.style)!.hint}{allChanged ? `. Adjusted by you in ${allChanged} place${allChanged === 1 ? '' : 's'}.` : ''}</p>
+          <p class="note">{STYLES.find((s) => s.id === p.style)!.hint}{allChanged ? app.lent ? '. Fine-tuned for this sample.' : `. Adjusted by you in ${allChanged} place${allChanged === 1 ? '' : 's'}.` : ''}</p>
         {/if}
         {@render list(s.id)}
         {#if s.id === 'colours'}
@@ -117,13 +119,13 @@
         {/if}
       </Section>
     {/each}
-    <p class="stored">Remembered in this browser and used for your next image too.</p>
+    {@render stored()}
   {:else if app.tab === 'page'}
     <p class="intro">How the page looks when printed: size, legend, numbers and lines.</p>
     {#each SECTIONS.filter((s) => s.tab === 'page') as s (s.id)}
       <Section name={s.name} hint={s.hint} bind:open={app.sections[s.id]} changed={changed(s.id).length} onreset={() => putBack(changed(s.id))}>{@render list(s.id)}</Section>
     {/each}
-    <p class="stored">Remembered in this browser and used for your next image too.</p>
+    {@render stored()}
   {:else}
     <p class="intro">What you changed by hand on this image. It is applied on top of the settings, and applied again whenever a setting changes.</p>
     {#if broken}<p class="alertbox">{broken} change{broken === 1 ? ' no longer fits' : 's no longer fit'} the current settings and {broken === 1 ? 'was' : 'were'} skipped. Delete {broken === 1 ? 'it' : 'them'}, or go back to earlier settings.</p>{/if}

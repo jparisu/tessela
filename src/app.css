@@ -19,6 +19,7 @@
 html, body, #app { height: 100% }
 body { margin: 0; background: var(--desk); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; overflow: hidden }
 h1, h2, h3, p { margin: 0 }
+a { color: var(--focus) }
 button, input, select { font: inherit; color: inherit }
 button { cursor: pointer; border: 1px solid var(--line); background: var(--panel); border-radius: 7px; padding: 6px 11px; min-height: 34px }
 button:hover:not(:disabled, [aria-pressed='true']) { background: var(--raised) }

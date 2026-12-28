@@ -35,6 +35,7 @@ export interface Params {
   colorMode: 'auto' | 'mixed' | 'only'
   lockedColors: string[]
   // Lines
+  lines: boolean
   lineColor: string
   lineWidth: number
   lineStyle: 'solid' | 'dashed' | 'dotted'

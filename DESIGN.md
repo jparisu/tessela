@@ -66,14 +66,21 @@ can be put back. "Reset to defaults" never touches the user's changes to the ima
 - **User input is stored in original-image coordinates.** It survives crop, flip, rotation and working-size changes.
 - **Drawn shapes are uncrossable, with two exceptions.** Pockets too small to colour, cut off between a shape and the edge or
   another shape, go to what surrounds them. A thin ring left between a shape and its object is shared by its neighbours.
+- **Samples bring their own settings** (`src/samples/settings.ts`). They are on loan: the next image gets the person's own
+  settings back, plus whatever they changed meanwhile. Page settings such as the paper are never touched.
 - **Edits remember places, not region ids.** On each conversion they are matched to the regions now covering that place.
   If none fits, the edit is reported and skipped, never applied to the wrong region.
 - **Colour changes come after the palette step**, so they never trigger a new choice of colours.
+- **Three ways to download.** "As it is" follows the view on screen. "Advanced download" always gives the same four pages
+  from one conversion: finished, lines, lines and numbers, and the colours with RGB values. "Own versions" are free.
 - **A download version is "current settings plus overrides".** Any setting can differ. A version on other paper keeps the
   same regions, scaled.
 - **Screen, PDF, SVG and PNG share one page description** (`export/scene.ts`), so they always match.
 - **No multithreaded WebAssembly.** It needs response headers that GitHub Pages does not let a site set. A single worker
   is fast enough: while a slider moves, a smaller copy is converted.
+
+- **The guide is part of the app** (`src/ui/guide`). Names, ranges and defaults come from the settings themselves, and a
+  setting without an explanation does not compile, so it cannot fall behind.
 
 ## Not done yet
 

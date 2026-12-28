@@ -8,7 +8,7 @@ import { placeLabels } from '../src/engine/labels'
 import { edgeDistance } from '../src/engine/regions'
 import { Pipeline } from '../src/engine/pipeline'
 import { artPixels } from '../src/engine/geometry'
-import { buildPages } from '../src/export/scene'
+import { buildPack, buildPages, PACK } from '../src/export/scene'
 import { pngSize, toPdf, toSvg, toZip } from '../src/export/writers'
 import { noisy, params, project, quadrants, run } from './helpers'
 
@@ -57,9 +57,14 @@ describe('pages', () => {
     for (const paper of ['image', 'a4']) {
       const { pages } = buildPages(r, params({ legend: 'page', paper }), { width: 1200, height: 1200 })
       expect(pages.length).toBe(2)
-      expect(pages[1].items.filter((i) => i.t === 'text').length).toBe(r.palette.length)
+      expect(pages[1].items.filter((i) => i.t === 'path').length).toBe(r.palette.length + 1)
       expect([pages[1].w, pages[1].h]).toEqual([pages[0].w, pages[0].h])
     }
+  })
+  it('can leave out the lines and the frame', () => {
+    const strokes = (p: ReturnType<typeof params>) => buildPages(r, p).pages[0].items.filter((i) => i.t === 'path' && i.stroke === p.lineColor).length
+    expect(strokes(params())).toBe(2)
+    expect(strokes(params({ lines: false }))).toBe(0)
   })
   it('uses the chosen line and number styles', () => {
     const svg = toSvg(buildPages(r, params({ lineColor: '#123456', lineWidth: 0.7, numberColor: '#654321', numberBold: true })).pages[0])
@@ -77,6 +82,32 @@ describe('pages', () => {
     pl.setImage(noisy())
     const a = pl.run(main), b = pl.run({ ...main, params: { ...main.params, paper: 'p10' } }, main.params)
     expect(b.regions.length).toBe(a.regions.length)
+  })
+})
+
+describe('advanced download', () => {
+  const src = { width: 1200, height: 1200 }
+  // Whatever the page on screen looks like, the four pages are the same
+  for (const over of [{}, { lines: false, numbers: false, fill: 'tint' as const, legend: 'bottom' as const }, { paper: 'a5', margin: 12 }]) it(`has the four pages with ${JSON.stringify(over)}`, () => {
+    const p = params(over), pages = buildPack(r, p, src), texts = pages.map((g) => g.items.filter((i) => i.t === 'text'))
+    const lines = pages.map((g) => g.items.some((i) => i.t === 'path' && i.stroke === p.lineColor)), filled = pages.map((g) => g.items.filter((i) => i.t === 'path' && i.fill && i.fill !== '#ffffff').length > 0)
+    expect(pages.length).toBe(PACK.length)
+    expect(lines).toEqual([false, true, true, false])
+    expect(texts.map((t) => t.length > 0)).toEqual([false, false, true, true])
+    expect(filled).toEqual([true, false, false, true])
+    expect(new Set(pages.map((g) => `${g.w} ${g.h}`)).size).toBe(1)
+  })
+  it('lists every colour with its RGB values, inside the page, for any page and number of colours', () => {
+    const shades = (n: number) => ({ ...r, palette: Array.from({ length: n }, (_, i) => ({ ...r.palette[0], hex: '#' + (i * 70001 + 255).toString(16).padStart(6, '0') })) })
+    for (const n of [1, 14, 60]) for (const [width, height] of [[1200, 1200], [3000, 500], [90, 60]]) {
+      const page = buildPack({ ...shades(n), regions: [], arcs: [], labels: [], width, height }, params(), { width, height })[3]
+      const t = page.items.filter((i) => i.t === 'text').map((i) => ({ ...i, right: i.x + (i.text.length * 0.556 * i.h) / 0.716 }))
+      expect(t.filter((i) => i.text.startsWith('RGB ')).length).toBe(n)
+      expect(t.map((i) => i.text)).toContain('RGB 0, 0, 255')
+      for (const i of t) { expect(i.right).toBeLessThanOrEqual(page.w); expect(i.y + i.h / 2).toBeLessThanOrEqual(page.h) }
+      const size = pngSize(page, params())
+      if (n < 60) expect((Math.min(...t.map((i) => i.h)) * size.w) / page.w).toBeGreaterThan(10)
+    }
   })
 })
 

@@ -3,6 +3,9 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "license": "Apache-2.0",
+  "homepage": "https://jparisu.github.io/tessela/",
+  "repository": "github:jparisu/tessela",
   "description": "Turn any image into a colour-by-number page, entirely in the browser.",
   "scripts": {
     "dev": "vite",

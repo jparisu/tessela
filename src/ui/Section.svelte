@@ -21,12 +21,12 @@
   section { border-top: 1px solid var(--line) }
   .head { display: flex; align-items: center; gap: 6px; min-height: 44px }
   h3 { font-size: 14px }
-  h3 button { border: 0; background: transparent; padding: 6px 4px 6px 0; font-weight: 650; display: flex; align-items: center; gap: 6px }
+  h3 button { border: 0; background: transparent; padding: 6px 4px 6px 0; font-weight: 650; white-space: nowrap; display: flex; align-items: center; gap: 6px }
   h3 button:hover:not(:disabled) { background: transparent; color: var(--focus) }
   .arrow { display: grid; transition: transform .12s }
   .arrow.down { transform: rotate(90deg) }
   .grow { flex: 1 }
-  .back { min-height: 26px; padding: 1px 8px; font-size: 12px; display: flex; align-items: center; gap: 5px; color: var(--accent); border-color: currentColor; background: transparent }
+  .back { white-space: nowrap; flex: none; min-height: 26px; padding: 1px 8px; font-size: 12px; display: flex; align-items: center; gap: 5px; color: var(--accent); border-color: currentColor; background: transparent }
   .body { padding: 0 0 12px 21px }
   @media (prefers-reduced-motion: reduce) { .arrow { transition: none } }
 </style>

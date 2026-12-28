@@ -1,19 +1,21 @@
 import { buildPages } from '../export/scene'
 import { toArt, toOriginal } from '../engine/geometry'
 import { sampleRegion } from '../engine/samples'
-import { DEFAULTS, IMAGE_KEYS, levelParams, styleParams } from '../engine/schema'
+import { DEFAULTS, FIELDS, IMAGE_KEYS, levelParams, styleParams } from '../engine/schema'
 import type { Edit, Params, Project, Pt, Result, Style } from '../engine/types'
 import { Engine, readImage, toCanvas } from './client'
 
 export type SourceTool = 'pan' | 'lasso' | 'polygon' | 'rect' | 'ellipse' | 'more' | 'less' | 'erase' | 'pick' | 'crop'
 export type ResultTool = 'select' | 'merge' | 'split'
 export type Look = 'page' | 'coloured' | 'finished' | 'overlay'
-/** What each view changes about the page; nothing here affects downloads */
-const LOOKS: Record<Look, Partial<Params>> = { page: {}, coloured: { fill: 'full' }, finished: { fill: 'full', numbers: false }, overlay: {} }
+/** What each view changes about the page. A plain download follows the view; the other downloads do not. */
+export const LOOKS: Record<Look, Partial<Params>> = { page: {}, coloured: { fill: 'full' }, finished: { fill: 'full', numbers: false }, overlay: {} }
 
+/** Choices about printing, which a sample never changes */
+const PAGE_KEYS = new Set<keyof Params>(FIELDS.filter((f) => f.section === 'paper').map((f) => f.key))
 const FULL_CROP = { x: 0, y: 0, w: 1, h: 1 }
 /** Parameters that only change how the page is drawn; they are cheap enough to skip the draft copy */
-const CHEAP = new Set<keyof Params>(['lineColor', 'lineWidth', 'lineStyle', 'frame', 'numbers', 'numberColor', 'numberSize', 'numberMin', 'numberBold', 'numberRepeat', 'numberBridge', 'tinyRegions', 'fill', 'tint', 'legend', 'dpi', 'pngScale'])
+const CHEAP = new Set<keyof Params>(['lines', 'lineColor', 'lineWidth', 'lineStyle', 'frame', 'numbers', 'numberColor', 'numberSize', 'numberMin', 'numberBold', 'numberRepeat', 'numberBridge', 'tinyRegions', 'fill', 'tint', 'legend', 'dpi', 'pngScale'])
 export const newId = () => Math.random().toString(36).slice(2, 9)
 
 /** Holds only what differs from the defaults, so that better defaults reach people who never changed them */
@@ -82,6 +84,9 @@ class App {
   private lastKey = ''
   private lastTime = 0
 
+  /** Settings that came with a sample. They are not the person's own, so they go when the next image opens, unless changed. */
+  lent = $state.raw<{ given: Params; own: Params } | null>(null)
+
   private running = false
   private queued: { draft: boolean } | null = null
   private previewKey = ''
@@ -108,6 +113,11 @@ class App {
 
   // ---- Changing the project -------------------------------------------------
 
+  /** The person's own settings: whatever a sample brought and nobody touched is left out */
+  private own(p: Params): Params {
+    const l = this.lent
+    return l ? Object.fromEntries(Object.entries(p).map(([k, v]) => [k, JSON.stringify(v) === JSON.stringify(l.given[k as 'crop']) ? l.own[k as 'crop'] : v])) as unknown as Params : p
+  }
   /** Every change goes through here. Repeated changes with the same key become one undo step; a drag ('drag:…') is always one. */
   commit(next: Project, key = '', draft = false) {
     const now = performance.now()
@@ -118,7 +128,7 @@ class App {
     this.lastKey = key
     this.lastTime = now
     this.project = next
-    remember(next.params)
+    remember(this.own(next.params))
     this.convert(draft)
   }
   set<K extends keyof Params>(key: K, value: Params[K], live = false) {
@@ -135,10 +145,12 @@ class App {
   }
   /** A style replaces what it defines; paper, own colours and image adjustments stay as they are. */
   applyStyle(style: Style) {
+    this.lent = null
     const s = styleParams(style), { level, maxColors, minColorDistance, lineWidth, numberSize, numberMin, numberRepeat, numberBridge } = s
     this.patch({ style, level, maxColors, minColorDistance, lineWidth, numberSize, numberMin, numberRepeat, numberBridge, ...levelParams(level) })
   }
   resetSettings() {
+    this.lent = null
     this.patch(this.keepImage(DEFAULTS))
     this.say('All settings are back to their defaults. Your changes to this image were kept.')
   }
@@ -162,20 +174,24 @@ class App {
     this.deselect()
     this.drawnId = shape
     this.project = p
-    remember(p.params)
+    remember(this.own(p.params))
     this.convert(false)
   }
 
   // ---- Conversion -----------------------------------------------------------
 
-  async open(file: Parameters<typeof readImage>[0], name: string) {
+  /** @param settings what suits this picture, for a sample. Page settings such as the paper stay the person's own. */
+  async open(file: Parameters<typeof readImage>[0], name: string, settings?: Partial<Params>) {
     this.loading = true
     this.message = null
     try {
       const { rgba, original } = await readImage(file)
       await this.engine.send({ type: 'image', image: rgba })
       // Settings carry over to the next image; anything tied to places in the old one does not
-      this.project = { params: { ...this.project.params, crop: { ...FULL_CROP }, rotate: 0, flipH: false, flipV: false }, drawn: [], strokes: [], edits: [] }
+      const own: Params = { ...this.own(this.project.params), crop: { ...FULL_CROP }, rotate: 0, flipH: false, flipV: false }
+      const given = settings && { ...own, ...Object.fromEntries(Object.entries({ ...styleParams('standard'), ...settings }).filter(([k]) => !PAGE_KEYS.has(k as keyof Params) && !(IMAGE_KEYS as readonly string[]).includes(k))) } as Params
+      this.lent = given ? { given, own } : null
+      this.project = { params: given ?? own, drawn: [], strokes: [], edits: [] }
       this.undoStack = []; this.redoStack = []
       this.image = { name: name.replace(/\.[^.]+$/, '') || 'image', ...original }
       this.result = null; this.preview = null; this.previewKey = ''
@@ -183,6 +199,7 @@ class App {
       this.sourceTool = 'pan'; this.resultTool = 'select'
       this.view = { zoom: 1, x: 0.5, y: 0.5 }; this.sheet = 0
       this.convert(false)
+      if (given) this.say('Opened with settings chosen for this picture. Yours come back with the next image.')
     } catch (e) { this.fail(e) } finally { this.loading = false }
   }
 
