@@ -40,7 +40,7 @@ All methods feed the same merge, palette and clean-up steps, so every parameter 
 ### Numbers
 
 A number goes at the roomiest point of its region. Parts joined by a thin bridge each get one, and large regions repeat
-it. If the smallest allowed number does not fit, it is placed beside the region with a line to it.
+it where there is good room. If the smallest allowed number does not fit, it is placed beside the region with a line to it.
 
 ## Settings, and where things are kept
 
@@ -64,6 +64,8 @@ can be put back. "Reset to defaults" never touches the user's changes to the ima
   image" they are measured as if the picture filled an A4 page, so the pixel count does not change the regions.
 - **The browser stores only the settings that differ from the defaults**, so improved defaults reach everyone else.
 - **User input is stored in original-image coordinates.** It survives crop, flip, rotation and working-size changes.
+- **Drawn shapes are uncrossable, with two exceptions.** Pockets too small to colour, cut off between a shape and the edge or
+  another shape, go to what surrounds them. A thin ring left between a shape and its object is shared by its neighbours.
 - **Edits remember places, not region ids.** On each conversion they are matched to the regions now covering that place.
   If none fits, the edit is reported and skipped, never applied to the wrong region.
 - **Colour changes come after the palette step**, so they never trigger a new choice of colours.

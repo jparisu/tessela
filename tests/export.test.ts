@@ -93,6 +93,16 @@ describe('numbers', () => {
   })
 })
 
+describe('repeated numbers', () => {
+  it('go into open areas, not into narrow parts', () => {
+    // A big square with a long tail that is only just wide enough for the smallest number
+    const W = 400, H = 120, map = Int32Array.from({ length: W * H }, (_, i) => { const x = i % W, y = Math.floor(i / W); return (x < 110 && y < 110) || (y >= 40 && y < 54 && x < 380) ? 1 : 0 })
+    const at = (repeat: number) => placeLabels(map, edgeDistance(map, W, H), W, H, [0, 1], 2, { size: 20, min: 6, repeat, bridge: 0, tiny: 'hide' }).labels.filter((l) => l.region === 1)
+    expect(at(60).length).toBeGreaterThan(1)
+    expect(at(60).every((l) => l.x < 110)).toBe(true)
+  })
+})
+
 describe('files', () => {
   const dir = mkdtempSync(join(tmpdir(), 'tessela-'))
   it('writes a PDF whose cross-reference table is correct', () => {

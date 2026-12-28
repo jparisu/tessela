@@ -13,6 +13,8 @@
     draw: (ctx: CanvasRenderingContext2D, k: number) => void
     /** When set, dragging draws instead of panning */
     active?: boolean
+    /** Whether a press here takes hold of something instead of panning */
+    grabs?: (p: Pt, k: number, e: PointerEvent) => boolean
     cursor?: string
     onpress?: (p: Pt, e: PointerEvent) => void
     ondrag?: (p: Pt, e: PointerEvent) => void
@@ -21,7 +23,7 @@
     /** A press and release without moving */
     ontap?: (p: Pt, e: PointerEvent) => void
   }
-  let { label, w, h, around = { l: 0, t: 0, r: 0, b: 0 }, view, draw, active = false, cursor = 'grab', onpress, ondrag, onrelease, onhover, ontap }: Props = $props()
+  let { label, w, h, around = { l: 0, t: 0, r: 0, b: 0 }, view, draw, active = false, grabs, cursor = 'grab', onpress, ondrag, onrelease, onhover, ontap }: Props = $props()
 
   let canvas: HTMLCanvasElement
   let size = $state({ w: 0, h: 0, dpr: 1 })
@@ -80,7 +82,7 @@
     fingers.set(e.pointerId, e)
     if (fingers.size === 2) { if (mode === 'draw') onrelease?.(at(e), e); mode = 'pinch'; return }
     start = { x: e.clientX, y: e.clientY }; moved = false
-    mode = active && e.button === 0 ? 'draw' : 'pan'
+    mode = e.button === 0 && (active || grabs?.(at(e), k, e)) ? 'draw' : 'pan'
     panning = mode === 'pan'
     if (mode === 'draw') onpress?.(at(e), e)
   }

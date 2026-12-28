@@ -16,7 +16,10 @@
   const tools: { id: ResultTool; icon: IconName; name: string }[] = [
     { id: 'select', icon: 'select', name: 'Select a region' }, { id: 'merge', icon: 'merge', name: 'Merge two regions' }, { id: 'split', icon: 'split', name: 'Split a region' },
   ]
-  const looks: { id: Look; name: string }[] = [{ id: 'page', name: 'Page' }, { id: 'coloured', name: 'Coloured' }, { id: 'overlay', name: 'Over photo' }]
+  const looks: { id: Look; name: string; hint: string }[] = [
+    { id: 'page', name: 'Page', hint: 'The page to print' }, { id: 'coloured', name: 'Coloured', hint: 'Coloured in, with numbers' },
+    { id: 'finished', name: 'Finished', hint: 'Coloured in, without numbers' }, { id: 'overlay', name: 'Over photo', hint: 'The page over your image' },
+  ]
   const hint = $derived(tool === 'merge' ? (mergeFrom < 0 ? 'Click the region to keep.' : 'Now click the neighbour to join to it.') : tool === 'split' ? 'Draw a line across a region, from edge to edge.' : '')
   $effect(() => { void app.result; mergeFrom = -1; hoverRegion = -1 })
   const choose = (t: ResultTool) => { line = []; mergeFrom = -1; app.resultTool = t; app.sheet = 0 }
@@ -61,16 +64,17 @@
       ctx.translate(-lay.x, -lay.y)
       paperShadow(ctx)
       let filled = !glow
+      const solid = look === 'coloured' || look === 'finished'
       const fill = () => {
         filled = true; ctx.fillStyle = glow!.hex; ctx.fill(glow!.path, 'evenodd')
-        // On a fully coloured page they already have the colour, and only the outline marks them
-        if (look !== 'coloured') { ctx.globalAlpha = SOFT; ctx.fill(glow!.soft, 'evenodd'); ctx.globalAlpha = 1 }
+        // On a coloured page they already have the colour, and only the outline marks them
+        if (!solid) { ctx.globalAlpha = SOFT; ctx.fill(glow!.soft, 'evenodd'); ctx.globalAlpha = 1 }
       }
       list.forEach(([i, p], n) => {
         // Under the lines and numbers, over any other fill
         if (!filled && (i.t === 'text' || !i.fill)) fill()
         if (i.t === 'text' && i.region !== undefined && glow?.has(i.region)) i = { ...i, halo: haloFor(i.color, glow.hex) }
-        else if (look !== 'coloured' && i.t === 'text' && i.region !== undefined && glow?.kin(i.region)) i = { ...i, halo: haloFor(i.color, tintHex(glow.hex, SOFT)) }
+        else if (!solid && i.t === 'text' && i.region !== undefined && glow?.kin(i.region)) i = { ...i, halo: haloFor(i.color, tintHex(glow.hex, SOFT)) }
         drawItem(ctx, i, p)
         if (n === 0) {
           ctx.shadowColor = 'transparent'
@@ -122,7 +126,7 @@
   {#each tools as t}<button class="icon" title={t.name} aria-label={t.name} aria-pressed={tool === t.id} onclick={() => choose(t.id)}><Icon name={t.icon} /></button>{/each}
   <span class="gap"></span>
   <div class="looks" role="group" aria-label="View">
-    {#each looks as o}<button aria-pressed={app.look === o.id} onclick={() => (app.look = o.id)}>{o.name}</button>{/each}
+    {#each looks as o}<button title={o.hint} aria-pressed={app.look === o.id} onclick={() => (app.look = o.id)}>{o.name}</button>{/each}
   </div>
   {#if (app.pages?.pages.length ?? 0) > 1}
     <div class="looks sheets" role="group" aria-label="Page">{#each ['Picture', 'Legend'] as name, i}<button aria-pressed={i === (second ? 1 : 0)} onclick={() => (app.sheet = i)}>{name} page</button>{/each}</div>

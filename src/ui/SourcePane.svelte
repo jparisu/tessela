@@ -22,12 +22,12 @@
     { id: 'more', icon: 'more', name: 'More detail here' }, { id: 'less', icon: 'less', name: 'Less detail here' }, { id: 'erase', icon: 'erase', name: 'Erase detail marks' },
   ]
   const hints: Partial<Record<SourceTool, string>> = {
-    lasso: 'Draw around an area. It becomes one region.', polygon: 'Click each corner. Click the first one, or press Enter, to finish.',
-    rect: 'Drag to mark an area. It becomes one region.', ellipse: 'Drag to mark an area. It becomes one region.',
+    lasso: 'Draw around an area. You can move and resize it afterwards.', polygon: 'Click each corner. Click the first one, or press Enter, to finish.',
+    rect: 'Drag to mark an area. Hold Shift for a square.', ellipse: 'Drag to mark an area. Hold Shift for a circle.',
     more: 'Paint where you want more, smaller regions.', less: 'Paint where you want fewer, bigger regions.', erase: 'Paint over detail marks to remove them.',
     pick: 'Click a colour in the image to add it to your colours.', crop: 'Drag the frame or its corners.',
   }
-  const choose = (t: SourceTool) => { line = []; app.sourceTool = app.sourceTool === t ? 'pan' : t }
+  const choose = (t: SourceTool) => { line = []; app.drawnId = null; app.sourceTool = app.sourceTool === t ? 'pan' : t }
   const isBrush = $derived(tool === 'more' || tool === 'less' || tool === 'erase')
 
   function turn(by: 90 | 270) {
@@ -45,6 +45,7 @@
     if (pts.length < 3 || Math.max(...xs) - Math.min(...xs) < 0.005 || Math.max(...ys) - Math.min(...ys) < 0.005) return
     const d: DrawnRegion = { id: newId(), mode: 'single', points: pts.map((p) => app.toOriginal(p)) }
     app.commit({ ...app.project, drawn: [...app.project.drawn, d] })
+    app.selectDrawn(d.id) // ready to be adjusted
   }
   const box = (a: Pt, b: Pt): Pt[] => tool === 'ellipse'
     ? Array.from({ length: 48 }, (_, i): Pt => { const t = (i / 24) * Math.PI; return [(a[0] + b[0]) / 2 + (Math.abs(a[0] - b[0]) / 2) * Math.cos(t), (a[1] + b[1]) / 2 + (Math.abs(a[1] - b[1]) / 2) * Math.sin(t)] })
@@ -76,24 +77,99 @@
     app.cropRect = { x: Math.max(0, x0), y: Math.max(0, y0), w, h }
   }
 
+  // ---- Moving and resizing drawn shapes
+  type Box = { x0: number; y0: number; x1: number; y1: number }
+  const HANDLES = ['tl', 't', 'tr', 'r', 'br', 'b', 'bl', 'l']
+  let hold = $state.raw<{ id: string; at: Pt; mode: string; points: Pt[]; box: Box; key: string; moved: boolean } | null>(null)
+  let over = $state('')
+  const shape = (d: DrawnRegion): Pt[] => d.points.map((q) => toArt(app.project.params, q))
+  const boxOf = (pts: Pt[]): Box => ({ x0: Math.min(...pts.map((p) => p[0])), y0: Math.min(...pts.map((p) => p[1])), x1: Math.max(...pts.map((p) => p[0])), y1: Math.max(...pts.map((p) => p[1])) })
+  const corner = (b: Box, h: string): Pt => [h.includes('l') ? b.x0 : h.includes('r') ? b.x1 : (b.x0 + b.x1) / 2, h.includes('t') ? b.y0 : h.includes('b') ? b.y1 : (b.y0 + b.y1) / 2]
+  /** Handles on the sides would crowd a shape that is small on screen */
+  const handles = (b: Box, W: number, H: number, k: number) => HANDLES.filter((h) => h.length === 2 || (/[tb]/.test(h) ? (b.x1 - b.x0) * W : (b.y1 - b.y0) * H) * k > 56)
+  function inside(pts: Pt[], [x, y]: Pt): boolean {
+    let turns = 0
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const [x1, y1] = pts[i], [x2, y2] = pts[j]
+      if (y1 <= y !== y2 <= y && x < x1 + ((y - y1) * (x2 - x1)) / (y2 - y1)) turns += y1 < y2 ? 1 : -1
+    }
+    return turns !== 0
+  }
+  /** What is under the pointer: a handle or the inside of the selected shape, or else the smallest shape there */
+  function hit(p: Pt, k: number, reach: number): { d: DrawnRegion; mode: string } | null {
+    if (!picture) return null
+    const W = picture.width, H = picture.height, sel = app.project.drawn.find((d) => d.id === app.drawnId)
+    if (sel) {
+      const b = boxOf(shape(sel))
+      let mode = '', near = reach
+      for (const h of handles(b, W, H, k)) { const c = corner(b, h), d = Math.hypot((c[0] - p[0]) * W, (c[1] - p[1]) * H) * k; if (d < near) { near = d; mode = h } }
+      if (mode) return { d: sel, mode }
+      if (inside(shape(sel), p)) return { d: sel, mode: 'move' }
+    }
+    const size = (d: DrawnRegion) => { const b = boxOf(shape(d)); return (b.x1 - b.x0) * (b.y1 - b.y0) }
+    const d = app.project.drawn.filter((d) => inside(shape(d), p)).sort((a, b) => size(a) - size(b))[0]
+    return d ? { d, mode: 'move' } : null
+  }
+  function grabs(p: Pt, k: number, e: PointerEvent): boolean {
+    if (tool !== 'pan') return false
+    const h = hit(p, k, e.pointerType === 'mouse' ? 10 : 22)
+    // Zoomed in, a drag across a shape that is not selected still moves the view
+    if (!h || (h.d.id !== app.drawnId && app.view.zoom > 1)) return false
+    const points = shape(h.d)
+    hold = { id: h.d.id, at: p, mode: h.mode, points, box: boxOf(points), key: 'drag:' + newId(), moved: false }
+    return true
+  }
+  function reshape(p: Pt, keep: boolean, done: boolean) {
+    const { id, at, mode, points, box: b, key } = hold!, dx = p[0] - at[0], dy = p[1] - at[1]
+    const within = (v: number, a: number, z: number) => Math.min(1 - (a + z) / 2, Math.max(-(a + z) / 2, v)) // the centre stays on the image
+    let next: Pt[]
+    if (mode === 'move') { const mx = within(dx, b.x0, b.x1), my = within(dy, b.y0, b.y1); next = points.map(([x, y]) => [x + mx, y + my]) }
+    else {
+      const MIN = 0.01, w = b.x1 - b.x0, h = b.y1 - b.y0
+      let sx = mode.includes('l') ? (w - dx) / w : mode.includes('r') ? (w + dx) / w : 1, sy = mode.includes('t') ? (h - dy) / h : mode.includes('b') ? (h + dy) / h : 1
+      if (keep && mode.length === 2) sx = sy = Math.max(sx, sy)
+      sx = Math.max(MIN / w, sx); sy = Math.max(MIN / h, sy)
+      const ox = mode.includes('l') ? b.x1 : b.x0, oy = mode.includes('t') ? b.y1 : b.y0
+      next = points.map(([x, y]) => [ox + (x - ox) * sx, oy + (y - oy) * sy])
+    }
+    app.reshapeDrawn(id, next, key, !done)
+  }
+  const CURSORS: Record<string, string> = { move: 'move', t: 'ns-resize', b: 'ns-resize', l: 'ew-resize', r: 'ew-resize', tl: 'nwse-resize', br: 'nwse-resize', tr: 'nesw-resize', bl: 'nesw-resize' }
+  function hovering(p: Pt | null, k: number) {
+    hover = p
+    if (!hold) over = tool === 'pan' && p ? (hit(p, k, 10)?.mode ?? '') : ''
+  }
+
   const clip = (p: Pt): Pt => [Math.min(1, Math.max(0, p[0])), Math.min(1, Math.max(0, p[1]))]
   function press(p: Pt) {
+    if (hold) { if (app.drawnId !== hold.id) app.selectDrawn(hold.id); return }
     if (tool === 'crop') grab = { mode: cropMode(p), at: p, rect: { ...app.cropRect } }
     else if (tool === 'polygon' || tool === 'pick') return
     else line = [clip(p)]
   }
-  function drag(p: Pt) {
+  function drag(p: Pt, e: PointerEvent) {
+    if (hold) {
+      // A click that wobbles by a pixel or two is not a drag
+      if (!hold.moved && Math.hypot((p[0] - hold.at[0]) * picture!.width, (p[1] - hold.at[1]) * picture!.height) < 0.004 * picture!.width / app.view.zoom) return
+      hold = { ...hold, moved: true }
+      return reshape(p, e.shiftKey, false)
+    }
     if (tool === 'crop' && grab) {
       const { rect: r, mode, at } = grab, dx = p[0] - at[0], dy = p[1] - at[1]
       if (mode === 'move') app.cropRect = { ...r, x: Math.min(1 - r.w, Math.max(0, r.x + dx)), y: Math.min(1 - r.h, Math.max(0, r.y + dy)) }
       else setCrop(r.x + (mode.includes('l') ? dx : 0), r.y + (mode.includes('t') ? dy : 0), r.x + r.w + (mode.includes('r') ? dx : 0), r.y + r.h + (mode.includes('b') ? dy : 0), mode)
     } else if (line.length) {
       const q = clip(p)
-      if (tool === 'rect' || tool === 'ellipse') line = [line[0], q]
+      if (tool === 'rect' || tool === 'ellipse') {
+        const [a, W, H] = [line[0], picture!.width, picture!.height]
+        if (e.shiftKey) { const s = Math.min(Math.abs(q[0] - a[0]) * W, Math.abs(q[1] - a[1]) * H); q[0] = a[0] + (Math.sign(q[0] - a[0]) * s) / W; q[1] = a[1] + (Math.sign(q[1] - a[1]) * s) / H }
+        line = [a, q]
+      }
       else if (Math.hypot(q[0] - line.at(-1)![0], q[1] - line.at(-1)![1]) > 0.003) line = [...line, q]
     }
   }
-  function release() {
+  function release(p: Pt, e: PointerEvent) {
+    if (hold) { if (hold.moved) reshape(p, e.shiftKey, true); hold = null; return }
     grab = null
     if (!line.length || tool === 'polygon') return
     if (tool === 'lasso') finishRegion(line)
@@ -106,6 +182,7 @@
     }
   }
   function tap(p: Pt) {
+    if (tool === 'pan') { const h = hit(p, 1, 0); if (h) { if (h.d.id !== app.drawnId) app.selectDrawn(h.d.id); return } }
     if (p[0] < 0 || p[1] < 0 || p[0] > 1 || p[1] > 1 || !picture) return
     if (tool === 'polygon') {
       if (line.length > 2 && Math.hypot((p[0] - line[0][0]) * picture.width, (p[1] - line[0][1]) * picture.height) * app.view.zoom < picture.width * 0.025) finishRegion(line)
@@ -121,13 +198,20 @@
     } else if (tool === 'pan') app.select(p)
   }
   function key(e: KeyboardEvent) {
-    if (e.key === 'Escape') { if (tool === 'crop') app.endCrop(false); else if (line.length) line = []; else app.sourceTool = 'pan' }
+    const d = app.project.drawn.find((x) => x.id === app.drawnId), step = e.shiftKey ? 10 : 1
+    const busy = (e.target as HTMLElement).closest?.('input, select, textarea, dialog, [role=separator]')
+    if (d && !busy && picture && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); return app.removeDrawn(d.id) }
+      const by = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, Pt>)[e.key]
+      if (by) { e.preventDefault(); return app.reshapeDrawn(d.id, shape(d).map(([x, y]) => [x + (by[0] * step) / picture.width, y + (by[1] * step) / picture.height]), 'nudge' + d.id, false) }
+    }
+    if (e.key === 'Escape') { if (app.drawnId) app.drawnId = null; else if (tool === 'crop') app.endCrop(false); else if (line.length) line = []; else app.sourceTool = 'pan' }
     if (e.key === 'Enter' && tool === 'polygon' && line.length > 2) finishRegion(line)
   }
 
   const draw = $derived.by(() => {
     const img = picture, l = line, p = app.project, h = hover, cropping = tool === 'crop', rect = { ...app.cropRect }, brushSize = app.brush
-    const res = app.result, sel = app.selectedRegion
+    const res = app.result, sel = app.selectedRegion, chosen = tool === 'pan' ? app.drawnId : null
     return (ctx: CanvasRenderingContext2D, k: number) => {
       if (!img) return
       const W = img.width, H = img.height, px = 1 / k
@@ -152,6 +236,12 @@
       }
       if (isBrush) for (const s of p.strokes) if (s.kind !== 'erase') mark(s.points.map((q) => toArt(p.params, q)), (s.radius / Math.max(p.params.crop.w, p.params.crop.h)) * Math.max(W, H), s.kind)
       for (const d of p.drawn) { trace(d.points.map((q) => toArt(p.params, q))); ctx.closePath(); ctx.setLineDash(d.mode === 'border' ? [8 * px, 5 * px] : []); twoTone('#0d5c5f'); ctx.setLineDash([]) }
+      const own = p.drawn.find((d) => d.id === chosen)
+      if (own) {
+        const b = boxOf(own.points.map((q) => toArt(p.params, q)))
+        ctx.beginPath(); ctx.rect(b.x0 * W, b.y0 * H, (b.x1 - b.x0) * W, (b.y1 - b.y0) * H); ctx.lineWidth = px; ctx.setLineDash([4 * px, 3 * px]); ctx.strokeStyle = '#fff'; ctx.stroke(); ctx.lineDashOffset = 3.5 * px; ctx.strokeStyle = '#0d5c5f'; ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0
+        for (const h of handles(b, W, H, k)) { const c = corner(b, h); ctx.beginPath(); ctx.arc(c[0] * W, c[1] * H, 5.5 * px, 0, 7); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = 2 * px; ctx.strokeStyle = '#0d5c5f'; ctx.stroke() }
+      }
       // The region selected in the result, outlined here too
       if (res && sel >= 0) {
         ctx.save(); ctx.scale(W / res.width, H / res.height); ctx.beginPath()
@@ -184,7 +274,7 @@
     <button onclick={() => app.endCrop(false)}>Cancel</button>
     <button class="primary" onclick={() => app.endCrop(true)}>Crop</button>
   {:else}
-    <button class="icon" title="Move and zoom" aria-label="Move and zoom" aria-pressed={tool === 'pan'} onclick={() => choose('pan')}><Icon name="hand" /></button>
+    <button class="icon" title="Select, move and zoom" aria-label="Select, move and zoom" aria-pressed={tool === 'pan'} onclick={() => choose('pan')}><Icon name="hand" /></button>
     <button class="icon" title="Crop" aria-label="Crop" onclick={() => app.startCrop()}><Icon name="crop" /></button>
     <button class="icon" title="Rotate left" aria-label="Rotate left" onclick={() => turn(270)}><Icon name="rotateL" /></button>
     <button class="icon" title="Rotate right" aria-label="Rotate right" onclick={() => turn(90)}><Icon name="rotateR" /></button>
@@ -200,17 +290,22 @@
 </div>
 <div class="stage">
   {#if picture}
-    <Viewer label="Original image" w={picture.width} h={picture.height} view={app.view} {draw} active={tool !== 'pan'}
-      cursor={tool === 'pan' ? 'grab' : tool === 'crop' ? 'move' : isBrush ? 'none' : 'crosshair'}
-      onpress={press} ondrag={drag} onrelease={release} ontap={tap} onhover={(p) => (hover = p)} />
+    <Viewer label="Original image" w={picture.width} h={picture.height} view={app.view} {draw} active={tool !== 'pan'} {grabs}
+      cursor={tool === 'pan' ? (CURSORS[hold?.mode ?? over] ?? 'grab') : tool === 'crop' ? 'move' : isBrush ? 'none' : 'crosshair'}
+      onpress={press} ondrag={drag} onrelease={release} ontap={tap} onhover={hovering} />
   {/if}
-  {#if hints[tool]}<p class="hint">{hints[tool]}</p>{/if}
+  {#if tool === 'pan' && app.drawnId && app.project.drawn.some((d) => d.id === app.drawnId)}
+    <div class="hint own"><span>Drag it to move, or a handle to resize.</span><button onclick={() => app.removeDrawn(app.drawnId!)}><Icon name="trash" size={14} />Delete</button><button onclick={() => (app.drawnId = null)}>Done</button></div>
+  {:else if hints[tool]}<p class="hint">{hints[tool]}</p>{/if}
 </div>
 
 <style>
   .tools { display: flex; flex-wrap: wrap; gap: 2px; padding: 4px 8px; border-bottom: 1px solid var(--line); align-items: center }
   .tools > button:not(.icon) { margin-left: 4px }
   .gap { width: 1px; height: 20px; background: var(--line); margin: 0 5px }
+  .hint.own { pointer-events: auto; display: flex; align-items: center; gap: 8px }
+  .own button { min-height: 28px; padding: 2px 9px; display: flex; align-items: center; gap: 5px; background: transparent; color: inherit; border-color: color-mix(in srgb, currentColor 45%, transparent); font-size: 13px }
+  .own button:hover:not(:disabled) { background: color-mix(in srgb, currentColor 18%, transparent) }
   .inline { display: flex; align-items: center; gap: 6px; padding: 0 6px; color: var(--soft) }
   .inline input { width: 90px }
   .stage { position: relative; flex: 1; min-height: 0; background: var(--desk) }

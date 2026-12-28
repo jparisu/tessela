@@ -135,13 +135,13 @@
       </ul></Section>
     {/if}
     {#if app.project.drawn.length || app.project.strokes.length}
-      <Section name="Drawn on the original" hint="Regions you drew and places you marked for more or less detail." bind:open={app.sections.drawn}>
+      <Section name="Drawn on the original" hint="Regions you drew and places you marked for more or less detail. Click a region here or on the original to move or resize it." bind:open={app.sections.drawn}>
       <ul class="list">
         {#each app.project.drawn as d, i (d.id)}
-          <li><span>Region {i + 1}</span>
+          <li class={app.drawnId === d.id ? 'on' : ''}><span><button class="link" title="Show it on the original, to move or resize it" onclick={() => { app.selectDrawn(d.id); app.pane = 'source' }}>Region {i + 1}</button></span>
             <select aria-label={`Drawn region ${i + 1}`} value={d.mode} onchange={(e) => app.commit({ ...app.project, drawn: app.project.drawn.map((x) => (x === d ? { ...d, mode: e.currentTarget.value as 'single' } : x)) })}>
               <option value="single">Keep as one</option><option value="border">Divide inside</option></select>
-            <button class="icon" aria-label={`Remove drawn region ${i + 1}`} title="Remove" onclick={() => app.commit({ ...app.project, drawn: app.project.drawn.filter((x) => x !== d) })}><Icon name="trash" size={15} /></button></li>
+            <button class="icon" aria-label={`Remove drawn region ${i + 1}`} title="Remove" onclick={() => app.removeDrawn(d.id)}><Icon name="trash" size={15} /></button></li>
         {/each}
         {#if app.project.strokes.length}<li><span>Detail marks</span><button class="icon" aria-label="Remove detail marks" title="Remove" onclick={() => app.commit({ ...app.project, strokes: [] })}><Icon name="trash" size={15} /></button></li>{/if}
       </ul></Section>
@@ -185,6 +185,8 @@
   .list span { flex: 1 }
   .list select { width: auto }
   .list i { display: inline-block; width: 16px; height: 16px; border-radius: 4px; border: 1px solid var(--soft); vertical-align: -3px }
+  .link { border: 0; background: transparent; padding: 0; min-height: 30px; text-decoration: underline; text-underline-offset: 3px }
+  .list .on { background: color-mix(in srgb, var(--focus) 12%, transparent); padding-left: 8px }
   .list small { display: block; color: var(--warn) }
   .list .bad { background: color-mix(in srgb, var(--warn) 9%, transparent); padding-left: 8px }
   .alertbox { color: var(--warn); font-weight: 600; margin-bottom: 6px }

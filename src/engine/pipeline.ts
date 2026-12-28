@@ -1,6 +1,6 @@
 import { hexToLab, type Lab } from './color'
 import { applyEdits, type EditedState } from './edits'
-import { edgeDistance, buildMergeTree, components, cutTree, fuse, Graph, majority, mergeSmall, relabel, trimThin, watershed, type Colored, type MergeTree } from './regions'
+import { absorbPockets, edgeDistance, buildMergeTree, components, cutTree, dissolveStrips, fuse, Graph, majority, mergeSmall, relabel, trimThin, watershed, type Colored, type MergeTree } from './regions'
 import { gradient, meanShift, smoothImage } from './filters'
 import { toArt } from './geometry'
 import { conversionScale, layout } from './paper'
@@ -31,7 +31,7 @@ export class Pipeline {
   private src: RGBA | null = null
   private srcId = 0
   private s = {
-    prep: new Stage<Prepared>(), guides: new Stage<Guides>(), smooth: new Stage<Float32Array>(), base: new Stage<Base>(),
+    prep: new Stage<Prepared>(), guides: new Stage<Guides>(), pockets: new Stage<Int32Array>(), smooth: new Stage<Float32Array>(), base: new Stage<Base>(),
     cut: new Stage<Cut>(), palette: new Stage<Swatch[]>(), clean: new Stage<Colored>(), edit: new Stage<EditedState>(),
     dist: new Stage<Float32Array>(), arcs: new Stage<ReturnType<typeof traceArcs>>(),
   }
@@ -71,7 +71,7 @@ export class Pipeline {
 
     const kGuide = JSON.stringify([k0, drawn, strokes])
     const guides = step('guides', s.guides, kGuide, () => makeGuides(p, drawn, strokes, W, H))
-    const { group, singles, detail } = guides
+    const { group: outlines, singles, detail } = guides
 
     // 1. Divide into many small pieces, using the chosen method
     const strength = p.method === 'kmeans' ? 0 : p.smoothing
@@ -89,9 +89,9 @@ export class Pipeline {
       }
       const g = gradient(guide, W, H, p.edgeScale)
       const label = p.method === 'edges' ? watershed(g, W, H).map : p.method === 'meanshift' ? flatAreas(guide, W, H, 2.5) : quantise(guide, N, p)
-      if (singles.size) for (let i = 0; i < N; i++) if (singles.has(group[i])) label[i] = -1 - group[i]
-      const c = components(label, W, H, group)
-      const gr = new Graph(c.map, c.count, W, H, lab, group, g)
+      if (singles.size) for (let i = 0; i < N; i++) if (singles.has(outlines[i])) label[i] = -1 - outlines[i]
+      const c = components(label, W, H, outlines)
+      const gr = new Graph(c.map, c.count, W, H, lab, outlines, g)
       let det: Float32Array | null = null
       if (detail) { det = new Float32Array(c.count); for (let i = 0; i < N; i++) det[c.map[i]] += detail[i] }
       return { map: c.map, tree: buildMergeTree(gr, p.smallShapes, det) }
@@ -129,10 +129,18 @@ export class Pipeline {
     })
 
     // 4. Make every region big enough to colour
+    const group = step('pockets', s.pockets, JSON.stringify([kGuide, minArea, minWidth]), () => (drawn.length ? absorbPockets(outlines, W, H, minArea, minWidth) : outlines))
     const kClean = JSON.stringify([kPal, minWidth, p.trimThin, Math.ceil(Math.min(p.outlineSmooth, 61) / 30)])
     const clean = step('cleanup', s.clean, kClean, () => {
       const of = Int32Array.from({ length: cut.count }, (_, q) => nearest(palette, [cut.mean[q * 3], cut.mean[q * 3 + 1], cut.mean[q * 3 + 2]]))
-      let r = fuse(cut.map, of, W, H, group)
+      let map = cut.map
+      if (group !== outlines) {
+        // A pocket given to a shape that is one region becomes part of that region
+        const own = new Map<number, number>()
+        for (let i = 0; i < N; i++) if (singles.has(outlines[i])) own.set(outlines[i], map[i])
+        map = map.map((q, i) => (group[i] !== outlines[i] ? own.get(group[i]) ?? q : q))
+      }
+      let r = fuse(map, of, W, H, group)
       if (p.outlineSmooth > 0) {
         const px = Int32Array.from(r.map, (q) => r.color[q])
         const rad = 1 + Math.ceil(Math.min(p.outlineSmooth, 61) / 30)
@@ -142,6 +150,7 @@ export class Pipeline {
         r = { ...c, color: col }
       }
       r = mergeSmall(r, W, H, lab, group, minArea, minWidth, detail)
+      if (drawn.length) r = mergeSmall(dissolveStrips(r, W, H, group, 2 * minWidth), W, H, lab, group, minArea, minWidth, detail)
       if (p.trimThin > 0) {
         r = trimThin(r, W, H, group, (minWidth / 2) * (p.trimThin / 100), detail)
         r = mergeSmall(r, W, H, lab, group, minArea, minWidth, detail)
@@ -269,16 +278,19 @@ function makeGuides(p: Params, drawn: Project['drawn'], strokes: Project['stroke
   return { group, singles, detail }
 }
 
+/** Everything the outline goes around counts as inside, also where a hand-drawn loop crosses itself. */
 function fillPolygon(pts: number[][], W: number, H: number, put: (i: number) => void) {
   for (let y = 0; y < H; y++) {
-    const xs: number[] = [], cy = y + 0.5
+    const xs: [number, number][] = [], cy = y + 0.5
     for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
       const [x1, y1] = pts[i], [x2, y2] = pts[j]
-      if (y1 <= cy !== y2 <= cy) xs.push(x1 + ((cy - y1) * (x2 - x1)) / (y2 - y1))
+      if (y1 <= cy !== y2 <= cy) xs.push([x1 + ((cy - y1) * (x2 - x1)) / (y2 - y1), y1 < y2 ? 1 : -1])
     }
-    xs.sort((a, b) => a - b)
-    for (let k = 0; k + 1 < xs.length; k += 2)
-      for (let x = Math.max(0, Math.ceil(xs[k] - 0.5)); x < Math.min(W, xs[k + 1] - 0.5 + 1e-9); x++) put(y * W + x)
+    xs.sort((a, b) => a[0] - b[0])
+    for (let k = 0, turns = 0; k + 1 < xs.length; k++) {
+      turns += xs[k][1]
+      if (turns) for (let x = Math.max(0, Math.ceil(xs[k][0] - 0.5)); x < Math.min(W, xs[k + 1][0] - 0.5 + 1e-9); x++) put(y * W + x)
+    }
   }
 }
 

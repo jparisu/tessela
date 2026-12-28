@@ -7,7 +7,9 @@ import { Engine, readImage, toCanvas } from './client'
 
 export type SourceTool = 'pan' | 'lasso' | 'polygon' | 'rect' | 'ellipse' | 'more' | 'less' | 'erase' | 'pick' | 'crop'
 export type ResultTool = 'select' | 'merge' | 'split'
-export type Look = 'page' | 'coloured' | 'overlay'
+export type Look = 'page' | 'coloured' | 'finished' | 'overlay'
+/** What each view changes about the page; nothing here affects downloads */
+const LOOKS: Record<Look, Partial<Params>> = { page: {}, coloured: { fill: 'full' }, finished: { fill: 'full', numbers: false }, overlay: {} }
 
 const FULL_CROP = { x: 0, y: 0, w: 1, h: 1 }
 /** Parameters that only change how the page is drawn; they are cheap enough to skip the draft copy */
@@ -59,6 +61,8 @@ class App {
   selected = $state.raw<Pt | null>(null)
   /** Palette colour being edited: its colour when picked, and the change made to it since, if any */
   picked = $state.raw<{ hex: string; edit: string | null } | null>(null)
+  /** Shape drawn on the original that shows its handles */
+  drawnId = $state<string | null>(null)
   /** The region change in progress, so that dragging in the colour picker makes one change, not dozens */
   private regionEdit: { id: string; area: number } | null = null
 
@@ -100,14 +104,14 @@ class App {
     const { params: p, drawn, strokes, edits } = this.project
     return drawn.length + (strokes.length ? 1 : 0) + edits.length + (p.crop.w < 0.9999 || p.crop.h < 0.9999 ? 1 : 0) + (p.rotate || p.flipH || p.flipV ? 1 : 0)
   })
-  pages = $derived(this.result ? buildPages(this.result, { ...this.resultParams, ...(this.look === 'coloured' ? { fill: 'full' as const } : {}) }, this.image ?? undefined) : null)
+  pages = $derived(this.result ? buildPages(this.result, { ...this.resultParams, ...LOOKS[this.look] }, this.image ?? undefined) : null)
 
   // ---- Changing the project -------------------------------------------------
 
-  /** Every change goes through here. Repeated changes with the same key become one undo step. */
+  /** Every change goes through here. Repeated changes with the same key become one undo step; a drag ('drag:…') is always one. */
   commit(next: Project, key = '', draft = false) {
     const now = performance.now()
-    if (!key || key !== this.lastKey || now - this.lastTime > 900) {
+    if (!key || key !== this.lastKey || (now - this.lastTime > 900 && !key.startsWith('drag:'))) {
       this.undoStack = [...this.undoStack.slice(-99), this.project]
       this.redoStack = []
     }
@@ -154,7 +158,9 @@ class App {
     this[to] = [...this[to], this.project]
     this[from] = this[from].slice(0, -1)
     this.lastKey = ''
+    const shape = this.drawnId
     this.deselect()
+    this.drawnId = shape
     this.project = p
     remember(p.params)
     this.convert(false)
@@ -222,13 +228,22 @@ class App {
 
   /** Select a region (or nothing) by a point on the artwork */
   select(p: Pt | null) { this.deselect(); this.sheet = 0; if (p) this.selected = this.toOriginal(p) }
+  selectDrawn(id: string) { this.deselect(); this.sourceTool = 'pan'; this.drawnId = id }
+  removeDrawn(id: string) {
+    if (this.drawnId === id) this.drawnId = null
+    this.commit({ ...this.project, drawn: this.project.drawn.filter((d) => d.id !== id) })
+  }
+  /** Points in artwork coordinates. Use one key for the whole drag. */
+  reshapeDrawn(id: string, points: Pt[], key: string, draft: boolean) {
+    this.commit({ ...this.project, drawn: this.project.drawn.map((d) => (d.id === id ? { ...d, points: points.map((p) => this.toOriginal(p)) } : d)) }, key, draft)
+  }
   pick(index: number) {
     const c = this.result?.palette[index]
     this.deselect()
     this.sheet = 0
     if (c) this.picked = { hex: c.hex, edit: null }
   }
-  deselect() { this.selected = null; this.picked = null; this.regionEdit = null }
+  deselect() { this.drawnId = null; this.selected = null; this.picked = null; this.regionEdit = null }
 
   recolourRegion(hex: string, fromPalette: boolean, live: boolean) {
     const r = this.result, q = this.selectedRegion

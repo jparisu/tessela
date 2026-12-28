@@ -4,7 +4,7 @@ import { ringPoints } from '../src/engine/contours'
 import { toArt, toOriginal } from '../src/engine/geometry'
 import { edgeDistance } from '../src/engine/regions'
 import type { Method, Params } from '../src/engine/types'
-import { hexAt, image, noisy, params, project, quadrants, regionAt, run } from './helpers'
+import { image, hexAt, noisy, params, project, quadrants, regionAt, run } from './helpers'
 
 describe('colour', () => {
   it('round-trips hex through Lab', () => {
@@ -123,6 +123,42 @@ describe('colour rules', () => {
 })
 
 describe('hand-drawn guides', () => {
+  const ellipse = (cx: number, cy: number, rx: number, ry = rx): [number, number][] => Array.from({ length: 48 }, (_, i) => [cx + rx * Math.cos((i / 24) * Math.PI), cy + ry * Math.sin((i / 24) * Math.PI)])
+  const one = (points: [number, number][], id = 'a') => ({ id, points, mode: 'single' as const })
+  /** Regions nobody could colour, in square millimetres on the default page */
+  const specks = (r: ReturnType<typeof run>) => { const mm = 210 / r.height; return r.regions.filter((g) => g.area * mm * mm < 16) }
+  it('a loop that crosses itself leaves no holes', () => {
+    // Overshoots its start, and has a small knot on the way
+    const pts = Array.from({ length: 70 }, (_, i): [number, number] => { const t = (i / 62) * 2 * Math.PI, w = i % 7 === 0 ? 0.03 : 0; return [0.5 + (0.3 + w) * Math.cos(t), 0.5 + (0.3 - w) * Math.sin(t)] })
+    pts.splice(20, 0, pts[24], pts[22])
+    const r = run(noisy(), project({}, { drawn: [one(pts)] }))
+    expect(specks(r)).toEqual([])
+    expect(r.regions.filter((g) => g.drawn).length).toBe(1)
+  })
+  it('shapes near the edge of the picture or each other cut off no specks', () => {
+    const flat = image(300, 200, () => [120, 160, 200])
+    for (const drawn of [[one(ellipse(0.5, 0.5, 0.45, 0.505))], [one(ellipse(0.32, 0.5, 0.2, 0.3)), one(ellipse(0.68, 0.5, 0.2, 0.3), 'b'), one(ellipse(0.5, 0.72, 0.2, 0.26), 'c')]]) {
+      const r = run(flat, project({}, { drawn }))
+      expect(specks(r)).toEqual([])
+      expect(r.regions.filter((g) => g.drawn).length).toBe(drawn.length)
+    }
+  })
+  it('leaves no thin ring when a shape is a little smaller than its object', () => {
+    const disc = image(300, 300, (x, y) => (Math.hypot(x - 150, y - 150) < 60 ? [250, 200, 60] : [90, 150, 210]))
+    expect(run(disc, project({}, { drawn: [one(ellipse(0.5, 0.5, 0.185))] })).regions.length).toBe(2)
+    // Across two bands, each band keeps its own side
+    const bands = image(300, 300, (x, y) => (Math.hypot(x - 150, y - 150) < 60 ? [250, 200, 60] : y < 150 ? [90, 150, 210] : [60, 120, 60]))
+    const b = run(bands, project({}, { drawn: [one(ellipse(0.5, 0.5, 0.185))] }))
+    expect(b.regions.length).toBe(3)
+    expect(hexAt(b, 0.5, 0.31)).toBe(hexAt(b, 0.5, 0.05))
+    expect(hexAt(b, 0.5, 0.69)).toBe(hexAt(b, 0.5, 0.95))
+    // Clearly smaller on purpose: the ring is worth colouring
+    expect(run(disc, project({}, { drawn: [one(ellipse(0.5, 0.5, 0.1))] })).regions.length).toBe(3)
+  })
+  it('a shape drawn inside another keeps both', () => {
+    const r = run(quadrants(), project({}, { drawn: [one(ellipse(0.5, 0.5, 0.4)), one(ellipse(0.5, 0.5, 0.38), 'b')] }))
+    expect(r.regions.filter((g) => g.drawn).length).toBe(2)
+  })
   const square: Params['crop'] = { x: 0.6, y: 0.6, w: 0.3, h: 0.3 }
   const points = [[square.x, square.y], [square.x + square.w, square.y], [square.x + square.w, square.y + square.h], [square.x, square.y + square.h]] as [number, number][]
   it('a drawn region exists even where the image is flat', () => {

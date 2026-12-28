@@ -320,6 +320,70 @@ export function majority(color: Int32Array, W: number, H: number, group: Int32Ar
   return out
 }
 
+/**
+ * Drawn shapes can cut off pockets too small to colour: where a shape comes close to the picture's edge or to another
+ * shape. No neighbour may absorb them across a drawn outline, so hand each one to the shape or background around it.
+ * Every shape keeps at least its largest part. Returns the same array when there is nothing to do.
+ */
+export function absorbPockets(group: Int32Array, W: number, H: number, minArea: number, minWidth: number): Int32Array {
+  const c = components(group, W, H)
+  if (c.count < 2) return group
+  const N = W * H, area = new Float64Array(c.count), of = new Int32Array(c.count), radius = new Float32Array(c.count)
+  const dist = edgeDistance(c.map, W, H)
+  for (let i = 0; i < N; i++) { const q = c.map[i]; area[q]++; of[q] = group[i]; if (dist[i] > radius[q]) radius[q] = dist[i] }
+  const largest = new Map<number, number>()
+  for (let q = 0; q < c.count; q++) if (of[q] && !(area[q] <= area[largest.get(of[q])!])) largest.set(of[q], q)
+  const pocket = (q: number) => largest.get(of[q]) !== q && (area[q] < minArea || 2 * radius[q] < minWidth)
+  const border = new Map<number, Map<number, number>>()
+  const touch = (p: number, q: number) => { if (p !== q && pocket(p) && !pocket(q)) { const m = border.get(p) ?? new Map<number, number>(); border.set(p, m); m.set(of[q], (m.get(of[q]) ?? 0) + 1) } }
+  for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) {
+    if (x < W - 1) { touch(c.map[i], c.map[i + 1]); touch(c.map[i + 1], c.map[i]) }
+    if (y < H - 1) { touch(c.map[i], c.map[i + W]); touch(c.map[i + W], c.map[i]) }
+  }
+  if (!border.size) return group
+  const to = Int32Array.from(of)
+  for (const [q, m] of border) to[q] = [...m].sort((a, b) => b[1] - a[1])[0][0]
+  return c.map.map((q) => to[q])
+}
+
+/** A strip that runs along a drawn outline for this much of its border is a leftover, not a shape of its own */
+const HUG = 0.3
+/**
+ * A shape drawn slightly smaller than its object leaves a ring of that object around it. Share such strips, up to
+ * `width` wide, among the regions they touch, each point going to the nearest.
+ */
+export function dissolveStrips(r: Colored, W: number, H: number, group: Int32Array, width: number): Colored {
+  const N = W * H, map = r.map, border = new Float64Array(r.count), drawn = new Float64Array(r.count), radius = new Float32Array(r.count)
+  const edge = (i: number, j: number) => {
+    const p = map[i], q = map[j]
+    if (p === q) return
+    border[p]++; border[q]++
+    if (group[i] !== group[j]) { drawn[p]++; drawn[q]++ }
+  }
+  for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) { if (x < W - 1) edge(i, i + 1); if (y < H - 1) edge(i, i + W) }
+  if (!drawn.some((d, q) => d > HUG * border[q])) return r
+  const dist = edgeDistance(map, W, H)
+  for (let i = 0; i < N; i++) if (dist[i] > radius[map[i]]) radius[map[i]] = dist[i]
+  const strip = Uint8Array.from(border, (b, q) => (drawn[q] > HUG * b && 2 * radius[q] < width ? 1 : 0))
+  if (!strip.includes(1)) return r
+  const color = new Int32Array(N), queue = new Int32Array(N)
+  let tail = 0
+  for (let i = 0; i < N; i++) if (strip[map[i]]) color[i] = -1; else { color[i] = r.color[map[i]]; queue[tail++] = i }
+  for (let h = 0; h < tail; h++) {
+    const i = queue[h], x = i % W
+    const spread = (j: number) => { if (color[j] < 0 && group[j] === group[i]) { color[j] = color[i]; queue[tail++] = j } }
+    if (x) spread(i - 1)
+    if (x < W - 1) spread(i + 1)
+    if (i >= W) spread(i - W)
+    if (i < N - W) spread(i + W)
+  }
+  // Nothing beside it on this side of the outline: it stays
+  for (let i = 0; i < N; i++) if (color[i] < 0) color[i] = r.color[map[i]]
+  const c = components(color, W, H, group), col = new Int32Array(c.count)
+  for (let i = 0; i < N; i++) col[c.map[i]] = color[i]
+  return { ...c, color: col }
+}
+
 /** Absorb regions a person could not colour: too small, or too narrow for a pencil. */
 export function mergeSmall(
   r: Colored, W: number, H: number, lab: Float32Array, group: Int32Array,
