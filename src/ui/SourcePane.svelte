@@ -1,12 +1,14 @@
 <script lang="ts">
-  import { toArt } from '../engine/geometry'
+  import { cropOf, toArt } from '../engine/geometry'
   import { toHex } from '../engine/color'
   import type { Area, Pt } from '../engine/types'
   import AreaCard from './AreaCard.svelte'
   import Icon, { type IconName } from './Icon.svelte'
   import Viewer from './Viewer.svelte'
-  import { app, newId, type SourceTool } from './state.svelte'
+  import { newId, useApp, type SourceTool } from './state.svelte'
   import { PAPERS } from '../engine/paper'
+
+  const app = useApp()
 
   let line = $state.raw<Pt[]>([])
   let hover = $state.raw<Pt | null>(null)
@@ -35,11 +37,17 @@
   function turn(by: 90 | 270) {
     app.patch({ rotate: ((app.project.params.rotate + by) % 360) as 0 })
   }
-  // A flip must act on what is on screen, so after a quarter turn the axes swap
-  const flip = (across: 'h' | 'v') => {
-    const p = app.project.params, h = (across === 'h') !== (p.rotate % 180 !== 0)
-    app.patch(h ? { flipH: !p.flipH } : { flipV: !p.flipV })
+
+  // ---- Cropping. The frame may be tilted: `near` turns a point into the frame's own directions, `back` out of them.
+  type Frame = typeof app.cropRect
+  const swing = (c: Frame, degrees: number, [x, y]: Pt): Pt => {
+    const i = app.cropPreview!, t = (degrees * Math.PI) / 180, cx = c.x + c.w / 2, cy = c.y + c.h / 2, dx = (x - cx) * i.width, dy = (y - cy) * i.height
+    return [cx + (dx * Math.cos(t) - dy * Math.sin(t)) / i.width, cy + (dx * Math.sin(t) + dy * Math.cos(t)) / i.height]
   }
+  const near = (c: Frame, p: Pt) => (app.cropAngle ? swing(c, app.cropAngle, p) : p), back = (c: Frame, p: Pt) => (app.cropAngle ? swing(c, -app.cropAngle, p) : p)
+  /** As large as fits: no corner of a tilted frame may leave the image */
+  const fit = (r: Frame): Frame => { const i = app.cropPreview!, within = (v: number) => Math.min(0.98, Math.max(0.02, v)); return app.cropAngle ? cropOf({ crop: { ...r, x: within(r.x + r.w / 2) - r.w / 2, y: within(r.y + r.h / 2) - r.h / 2 }, angle: app.cropAngle, aspect: i.width / i.height }) : r }
+  function tilt(v: number) { app.cropAngle = v; app.cropRect = fit(app.cropBase) }
 
   function finishRegion(pts: Pt[]) {
     line = []
@@ -52,8 +60,8 @@
     : [a, [b[0], a[1]], b, [a[0], b[1]]]
 
   function cropMode(p: Pt): string {
-    const r = app.cropRect, near = (a: number, b: number) => Math.abs(a - b) < 0.035
-    const l = near(p[0], r.x), rr = near(p[0], r.x + r.w), t = near(p[1], r.y), b = near(p[1], r.y + r.h)
+    const r = app.cropRect, q = near(r, p), by = (a: number, b: number) => Math.abs(a - b) < 0.035
+    const l = by(q[0], r.x), rr = by(q[0], r.x + r.w), t = by(q[1], r.y), b = by(q[1], r.y + r.h)
     const s = (t ? 't' : b ? 'b' : '') + (l ? 'l' : rr ? 'r' : '')
     return s || 'move'
   }
@@ -67,14 +75,16 @@
     }
     return null
   }
-  function setCrop(x0: number, y0: number, x1: number, y1: number, anchor = '') {
-    x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(1, x1); y1 = Math.min(1, y1)
+  function setCrop(x0: number, y0: number, x1: number, y1: number, anchor = '', from: Frame | null = null) {
+    if (!app.cropAngle) { x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(1, x1); y1 = Math.min(1, y1) }
     let w = Math.max(0.04, x1 - x0), h = Math.max(0.04, y1 - y0)
     const q = ratio()
     if (q) { if (w / h > q) w = h * q; else h = w / q }
     if (anchor.includes('l')) x0 = x1 - w
     if (anchor.includes('t')) y0 = y1 - h
-    app.cropRect = { x: Math.max(0, x0), y: Math.max(0, y0), w, h }
+    if (app.cropAngle) { const c = back(from ?? app.cropRect, [x0 + w / 2, y0 + h / 2]); app.cropRect = fit({ x: c[0] - w / 2, y: c[1] - h / 2, w, h }) }
+    else app.cropRect = { x: Math.max(0, x0), y: Math.max(0, y0), w, h }
+    app.cropBase = { ...app.cropRect }
   }
 
   // ---- Moving and resizing drawn shapes
@@ -162,9 +172,9 @@
       return reshape(p, e.shiftKey, false)
     }
     if (tool === 'crop' && grab) {
-      const { rect: r, mode, at } = grab, dx = p[0] - at[0], dy = p[1] - at[1]
-      if (mode === 'move') app.cropRect = { ...r, x: Math.min(1 - r.w, Math.max(0, r.x + dx)), y: Math.min(1 - r.h, Math.max(0, r.y + dy)) }
-      else setCrop(r.x + (mode.includes('l') ? dx : 0), r.y + (mode.includes('t') ? dy : 0), r.x + r.w + (mode.includes('r') ? dx : 0), r.y + r.h + (mode.includes('b') ? dy : 0), mode)
+      const { rect: r, mode } = grab, q = near(r, p), at = near(r, grab.at), dx = q[0] - at[0], dy = q[1] - at[1]
+      if (mode === 'move') { const mx = p[0] - grab.at[0], my = p[1] - grab.at[1]; app.cropRect = app.cropAngle ? fit({ ...r, x: r.x + mx, y: r.y + my }) : { ...r, x: Math.min(1 - r.w, Math.max(0, r.x + mx)), y: Math.min(1 - r.h, Math.max(0, r.y + my)) }; app.cropBase = { ...app.cropRect } }
+      else setCrop(r.x + (mode.includes('l') ? dx : 0), r.y + (mode.includes('t') ? dy : 0), r.x + r.w + (mode.includes('r') ? dx : 0), r.y + r.h + (mode.includes('b') ? dy : 0), mode, r)
     } else if (line.length) {
       const q = clip(p)
       if (tool === 'rect' || tool === 'ellipse') {
@@ -182,7 +192,7 @@
     if (tool === 'lasso') finishRegion(line)
     else if (tool === 'rect' || tool === 'ellipse') { if (line.length > 1) finishRegion(box(line[0], line[1])); else line = [] }
     else if (isBrush) {
-      const { crop } = app.project.params
+      const crop = cropOf(app.project.params)
       const stroke = { level: tool === 'erase' ? null : app.brushLevel, points: line.map((p) => app.toOriginal(p)), radius: app.brush * Math.max(crop.w, crop.h) }
       line = []
       app.addStroke(stroke)
@@ -199,7 +209,7 @@
       const d = picture.getContext('2d')!.getImageData(x, y, 3, 3).data, s = [0, 0, 0]
       for (let i = 0; i < 36; i++) if (i % 4 < 3) s[i % 4] += d[i] / 9
       const hex = toHex(s.map(Math.round) as [number, number, number]), q = app.project.params
-      app.tab = 'picture'; app.sections.colours = true // where the picked colour appears
+      app.showSection('colours') // where the picked colour appears
       if (!q.lockedColors.includes(hex)) app.patch({ lockedColors: [...q.lockedColors, hex], colorMode: q.colorMode === 'auto' ? 'mixed' : q.colorMode })
       app.say(`Added ${hex} to your colours.`)
     } else if (tool === 'pan') app.select(p)
@@ -227,13 +237,13 @@
     if (!r?.frozen) return null
     const c = document.createElement('canvas'), W = (c.width = r.width), H = (c.height = r.height), every = Math.max(6, Math.round(Math.max(W, H) / 90)), thick = every / 4
     const ctx = c.getContext('2d')!, d = ctx.createImageData(W, H)
-    for (let i = 0; i < r.frozen.length; i++) if (r.frozen[i]) { const on = (i % W + ((i / W) | 0)) % every < thick; d.data.set(on ? [235, 247, 255, 200] : [110, 180, 230, 80], i * 4) }
+    for (let i = 0; i < r.frozen.length; i++) if (r.frozen[i]) { const x = i % W, y = (i / W) | 0, f = r.frozen[i], on = (f & 1 && (x + y) % every < thick) || (f & 2 && (x - y + H * every) % every < thick); d.data.set(on ? [235, 247, 255, 200] : [110, 180, 230, 80], i * 4) }
     ctx.putImageData(d, 0, 0)
     return c
   })
 
   const draw = $derived.by(() => {
-    const img = picture, l = line, p = app.project, h = hover, cropping = tool === 'crop', rect = { ...app.cropRect }, brushSize = app.brush
+    const img = picture, l = line, p = app.project, h = hover, cropping = tool === 'crop', rect = { ...app.cropRect }, _tilt = app.cropAngle, brushSize = app.brush
     const res = app.result, sel = app.selectedRegion, chosen = tool === 'pan' ? app.areaId : null, ice = icy, level = main
     return (ctx: CanvasRenderingContext2D, k: number) => {
       if (!img) return
@@ -244,22 +254,24 @@
       const twoTone = (color: string) => { ctx.lineJoin = 'round'; ctx.lineWidth = 4 * px; ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.stroke(); ctx.lineWidth = 2 * px; ctx.strokeStyle = color; ctx.stroke() }
       if (cropping) {
         ctx.fillStyle = 'rgba(10,16,15,.6)'
-        ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.rect(rect.x * W, rect.y * H, rect.w * W, rect.h * H); ctx.fill('evenodd')
-        ctx.beginPath(); ctx.rect(rect.x * W, rect.y * H, rect.w * W, rect.h * H); twoTone('#c8471f')
-        for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
-          ctx.beginPath(); ctx.arc((rect.x + x * rect.w) * W, (rect.y + y * rect.h) * H, 7 * px, 0, 7)
+        const corners = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([x, y]): Pt => back(rect, [rect.x + x * rect.w, rect.y + y * rect.h]))
+        const border = () => { corners.forEach(([u, v], i) => (i ? ctx.lineTo(u * W, v * H) : ctx.moveTo(u * W, v * H))); ctx.closePath() }
+        ctx.beginPath(); ctx.rect(0, 0, W, H); border(); ctx.fill('evenodd')
+        ctx.beginPath(); border(); twoTone('#c8471f')
+        for (const [x, y] of corners) {
+          ctx.beginPath(); ctx.arc(x * W, y * H, 7 * px, 0, 7)
           ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = 2 * px; ctx.stroke()
         }
         return
       }
-      const wide = Math.max(W, H)
+      const wide = Math.max(W, H), seen = cropOf(p.params)
       if (ice) ctx.drawImage(ice, 0, 0, W, H)
       const mark = (pts: Pt[], r: number, to: number | null) => {
         ctx.lineCap = ctx.lineJoin = 'round'; ctx.lineWidth = 2 * r
         ctx.strokeStyle = to === null ? 'rgba(255,255,255,.5)' : tint(to, level)
         trace(pts.length > 1 ? pts : [pts[0], pts[0]]); ctx.stroke()
       }
-      if (isBrush) for (const s of p.strokes) if (s.level !== null) mark(s.points.map((q) => toArt(p.params, q)), (s.radius / Math.max(p.params.crop.w, p.params.crop.h)) * wide, s.level)
+      if (isBrush) for (const s of p.strokes) if (s.level !== null) mark(s.points.map((q) => toArt(p.params, q)), (s.radius / Math.max(seen.w, seen.h)) * wide, s.level)
       const outlines = (list: Area[]) => { for (const d of list) { d.points.forEach((q, i) => { const [u, v] = toArt(p.params, q); if (i) ctx.lineTo(u * W, v * H); else ctx.moveTo(u * W, v * H) }); ctx.closePath() } }
       const own = p.areas.find((d) => d.id === chosen)
       // The side that is meant, when it is not the inside
@@ -275,7 +287,7 @@
         const detail = d.use === 'detail' && d.level !== null && !d.frozen
         if (detail && d.covers === 'inside') { ctx.fillStyle = tint(d.level!, level, 0.5); ctx.fill() }
         ctx.setLineDash(d.use === 'single' || (d.use === 'detail' && d.outline) ? [] : [8 * px, 5 * px]); twoTone(d.frozen ? '#2a7fb8' : detail ? tint(d.level!, level, 2.4) : '#0d5c5f'); ctx.setLineDash([])
-        const b = boxOf(shape(d)), mark = d.covers !== 'inside' ? '' : d.frozen ? 'frozen' : detail && d.id !== chosen ? String(d.level) : ''
+        const b = boxOf(shape(d)), mark = d.covers !== 'inside' ? '' : d.frozen ? (d.frozen.keeps && d.frozen.keeps !== 'both' ? d.frozen.keeps + ' frozen' : 'frozen') : detail && d.id !== chosen ? String(d.level) : ''
         if (mark) {
           const x = Math.min(.97, Math.max(.03, (b.x0 + b.x1) / 2)) * W, y = Math.min(.97, Math.max(.03, b.y0)) * H
           ctx.font = `600 ${12 * px}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
@@ -316,7 +328,8 @@
       <select bind:value={aspect} onchange={() => setCrop(app.cropRect.x, app.cropRect.y, app.cropRect.x + app.cropRect.w, app.cropRect.y + app.cropRect.h)}>
         <option value="free">Free</option>{#if app.project.params.paper !== 'image'}<option value="paper">Fill the paper</option>{/if}<option value="square">Square</option>
       </select></label>
-    <button onclick={() => (app.cropRect = { x: 0, y: 0, w: 1, h: 1 })}>Whole image</button>
+    <label class="inline">Straighten <input type="range" min="-45" max="45" step="0.5" value={app.cropAngle} oninput={(e) => tilt(+e.currentTarget.value)} /><output>{app.cropAngle}°</output></label>
+    <button onclick={() => { app.cropBase = { x: 0, y: 0, w: 1, h: 1 }; app.cropRect = fit(app.cropBase) }}>Whole image</button>
     <button onclick={() => app.endCrop(false)}>Cancel</button>
     <button class="primary" onclick={() => app.endCrop(true)}>Crop</button>
   {:else}
@@ -324,8 +337,8 @@
     <button class="icon" title="Crop" aria-label="Crop" onclick={() => app.startCrop()}><Icon name="crop" /></button>
     <button class="icon" title="Rotate left" aria-label="Rotate left" onclick={() => turn(270)}><Icon name="rotateL" /></button>
     <button class="icon" title="Rotate right" aria-label="Rotate right" onclick={() => turn(90)}><Icon name="rotateR" /></button>
-    <button class="icon" title="Flip left to right" aria-label="Flip left to right" onclick={() => flip('h')}><Icon name="flipH" /></button>
-    <button class="icon" title="Flip top to bottom" aria-label="Flip top to bottom" onclick={() => flip('v')}><Icon name="flipV" /></button>
+    <button class="icon" title="Flip left to right" aria-label="Flip left to right" onclick={() => app.flip('h')}><Icon name="flipH" /></button>
+    <button class="icon" title="Flip top to bottom" aria-label="Flip top to bottom" onclick={() => app.flip('v')}><Icon name="flipV" /></button>
     <span class="gap"></span>
     {#each drawTools as t}<button class="icon" title={t.name} aria-label={t.name} aria-pressed={tool === t.id} onclick={() => choose(t.id)}><Icon name={t.icon} /></button>{/each}
     <button class="icon" title="The rest: everything outside your areas" aria-label="The rest: everything outside your areas" aria-pressed={app.area?.covers === 'rest'} onclick={() => app.selectRest()}><Icon name="rest" /></button>

@@ -15,8 +15,16 @@ export interface EditedState {
   frozenBy: string[][]
   palette: Swatch[]
   issues: Issue[]
+  /** Pairs of regions that were cut apart, or that an outline divides */
+  apart: [number, number][]
 }
 export interface EditInput {
+  /**
+   * Step by step, the changes are made in two rounds. In the first every region counts as a colour of its own, so none
+   * join. In the second only colours change, and touching regions of one colour join only if `join` says so; those in
+   * `hold` never do.
+   */
+  round?: { of: 'regions' } | { of: 'colours'; join: boolean; hold: Uint8Array; apart: [number, number][] }
   base: Colored
   W: number
   H: number
@@ -46,13 +54,13 @@ interface Region { color: number; ice: Ice['regions'][number] | null; /** What a
  * Lay the frozen parts and re-apply the user's changes on top of a fresh conversion. Edits remember *where* they were
  * made, not region ids, so they survive parameter changes; one that no longer fits is reported and skipped.
  */
-export function applyEdits({ base, W, H, lab, group, singles, ice, palette, edits, view, minArea, minWidth, detail }: EditInput): EditedState {
+export function applyEdits({ round, base, W, H, lab, group, singles, ice, palette, edits, view, minArea, minWidth, detail }: EditInput): EditedState {
   const N = W * H, issues: Issue[] = []
   const pal = palette.map((p) => ({ ...p, lab: hexToLab(p.hex), gone: false }))
   /** Colours made by hand that only a frozen part has yet. The change that made them, if it is still there, gives them their number. */
   const early = new Set<number>()
   const exact = (c: { hex: string; origin: PaletteEntry['origin'] }) => {
-    const k = pal.findIndex((p) => p.hex === c.hex)
+    const k = round?.of === 'regions' ? -1 : pal.findIndex((p) => p.hex === c.hex)
     if (k < 0) early.add(pal.length)
     return k >= 0 ? k : pal.push({ ...c, lab: hexToLab(c.hex), gone: false }) - 1
   }
@@ -84,11 +92,19 @@ export function applyEdits({ base, W, H, lab, group, singles, ice, palette, edit
   }
   if (singles.size || ice || group.some((g) => g > 0)) pairs((p, q, i, j) => {
     const a = regions[p], b = regions[q]
-    if (group[i] !== group[j] || (a.ice && b.ice && a.ice.from === b.ice.from && a.color === b.color)) separate(p, q)
+    if (group[i] !== group[j] || (!round && a.ice && b.ice && a.ice.from === b.ice.from && a.color === b.color)) separate(p, q)
   })
+
+  if (round?.of === 'colours' && round.join) {
+    const now = new Int32Array(base.count), before = new Int32Array(regions.length)
+    for (let i = 0; i < N; i++) { now[base.map[i]] = map[i]; before[map[i]] = base.map[i] }
+    for (const [p, q] of round.apart) separate(now[p], now[q])
+    pairs((p, q) => { if (round.hold[before[p]] || round.hold[before[q]]) separate(p, q) })
+  }
 
   /** Join touching regions of the same colour. Frozen ones stay out of it until the end, so that edits can tell them apart. */
   const settle = (all: boolean) => {
+    if (round?.of === 'colours' && !round.join) return
     const parent = Int32Array.from({ length: regions.length }, (_, i) => i)
     const root = (i: number) => { while (parent[i] !== i) i = parent[i] = parent[parent[i]]; return i }
     let any = false
@@ -328,8 +344,9 @@ export function applyEdits({ base, W, H, lab, group, singles, ice, palette, edit
   }
   const usedBy = new Set(kept.map((r) => r.color)), index = new Map<number, number>(), outPal: Swatch[] = []
   pal.forEach(({ lab: _, gone: __, ...p }, k) => { if (usedBy.has(k)) { index.set(k, outPal.length); outPal.push(p) } })
+  const pairsApart = [...apart].flatMap(([p, s]) => [...s].filter((q) => p < q && id[p] >= 0 && id[q] >= 0).map((q): [number, number] => [id[p], id[q]]))
   return {
-    map, count: kept.length, color: Int32Array.from(kept, (r) => index.get(r.color)!),
+    apart: pairsApart, map, count: kept.length, color: Int32Array.from(kept, (r) => index.get(r.color)!),
     drawn: Uint8Array.from(kept, (r) => +r.drawn), frozen, frozenBy: by.map((s) => [...s]), palette: outPal, issues,
   }
 }

@@ -19,8 +19,8 @@ describe('colour', () => {
 
 describe('geometry', () => {
   it('toOriginal undoes toArt for every rotation and flip', () => {
-    for (const rotate of [0, 90, 180, 270] as const) for (const flipH of [false, true]) for (const flipV of [false, true]) {
-      const v = { rotate, flipH, flipV, crop: { x: 0.1, y: 0.2, w: 0.5, h: 0.6 } }
+    for (const rotate of [0, 90, 180, 270] as const) for (const flipH of [false, true]) for (const flipV of [false, true]) for (const angle of [0, 12, -45]) {
+      const v = { rotate, flipH, flipV, angle, aspect: 1.5, crop: { x: 0.1, y: 0.2, w: 0.5, h: 0.6 } }
       const [x, y] = toOriginal(v, toArt(v, [0.3, 0.7]))
       expect(x).toBeCloseTo(0.3); expect(y).toBeCloseTo(0.7)
     }

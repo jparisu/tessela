@@ -8,6 +8,7 @@
 
 <h2>From a photo to a page you can colour</h2>
 <p class="lead">Nine steps, about ten minutes. Only opening and downloading are needed; the rest make the page better.</p>
+<p>This is about <strong>Create</strong>, the quick way. <a href="#guide/steps">Step by step</a> has its own chapter: there you settle the regions first and the colours afterwards.</p>
 <p>Follow along with your own picture or with a sample. You can come back to this guide at any time: your work stays as you left it.</p>
 <p><button class="primary" onclick={sample}>Open the Colosseum sample</button></p>
 
@@ -23,6 +24,7 @@
   <li><SettingLink to="level" />: move it until the page looks right. Left for fewer regions, right for more.</li>
   <li><SettingLink to="maxColors" />: set it to the number of pencils you want to use.</li>
 </ul>
+<p>Is the photo dark, pale or tinted? Open <strong>Light and colour</strong>. The original on the left shows every change at once. <SettingLink to="autoLevels" /> is a good first try, then <SettingLink to="shadows" />, <SettingLink to="vibrance" /> and <SettingLink to="warmth" />.</p>
 <p>Lost? <strong>Reset to defaults</strong> puts all settings back and keeps your changes to the image.</p>
 {@render shot('tutorial-2', 'The editor: settings, the original image and the result side by side')}
 
@@ -64,7 +66,7 @@
 {@render shot('tutorial-6', 'A frozen area, hatched on the original')}
 
 <h3>7. Set up the page</h3>
-<p><strong>Crop, rotate and flip</strong> are above the original. They only frame the page: your regions and colours stay as they are. After a crop you can press <strong>Recalculate for this crop</strong> to use all detail and all colours for the part that is left.</p>
+<p><strong>Crop, turn and flip</strong> are above the original, and with more choices in the section <strong>Crop and size</strong>: <SettingLink to="angle" /> levels a tilted horizon, and you can type the exact width and height in pixels. They only frame the page: your regions and colours stay as they are. After a crop you can press <strong>Recalculate for this crop</strong> to use all detail and all colours for the part that is left.</p>
 <p>Open the <strong>Page</strong> tab.</p>
 <ul>
   <li><SettingLink to="paper" />: the size of your image, or a paper such as A4, A3 or a photo format. The regions stay the same when you change it. Press <strong>Recalculate</strong> to make them anew for that size.</li>
@@ -90,8 +92,9 @@
 <ul>
   <li><strong>Too many tiny regions.</strong> Raise <SettingLink to="minArea" /> or <SettingLink to="minWidth" />, or choose a larger paper.</li>
   <li><strong>Something important vanished.</strong> Paint over it with the detail brush at a high level, or draw an area around it and choose "One region".</li>
-  <li><strong>Two things run together.</strong> Raise <SettingLink to="maxColors" /> or lower <SettingLink to="minColorDistance" />. If they are dark, raise <SettingLink to="brightness" />.</li>
+  <li><strong>Two things run together.</strong> Raise <SettingLink to="maxColors" /> or lower <SettingLink to="minColorDistance" />. If they are dark, raise <SettingLink to="shadows" />.</li>
   <li><strong>Changing one part spoils another.</strong> Freeze the part that is finished.</li>
+  <li><strong>The regions are right, but every colour change moves them.</strong> Use <a href="#guide/steps">Step by step</a>.</li>
   <li><strong>Two pencils look the same.</strong> Raise <SettingLink to="minColorDistance" />, or join the two colours.</li>
   <li><strong>Lines look wobbly or stepped.</strong> Raise <SettingLink to="outlineSmooth" />.</li>
 </ul>

@@ -8,12 +8,15 @@
   import SourcePane from './SourcePane.svelte'
   import { drawnSample, loadSample, SAMPLES } from './client'
   import { pngNow } from '../export/writers'
-  import { isProject } from './projects'
-  import type { Params } from '../engine/types'
-  import { app } from './state.svelte'
+  import { isProject, unpackProject, type Kept } from './projects'
+  import type { Flow, Params } from '../engine/types'
+  import { apps, here } from './state.svelte'
+
+  /** The way of working on screen, with its own picture, settings and history */
+  const app = $derived(apps[here.flow]), steps = $derived(here.flow === 'steps')
 
   let picker: HTMLInputElement
-  let download: DownloadDialog
+  let download = $state() as DownloadDialog
   let main = $state<HTMLElement>()
   let over = $state(false)
   let open = $state({ params: true, source: true, result: true })
@@ -24,9 +27,20 @@
   let hash = $state(location.hash)
   const guide = $derived(hash.startsWith('#guide') ? hash.slice(7) : null)
   $effect(() => { if (guide !== null) app.deselect() })
-  const leaveGuide = () => { if (guide !== null) location.hash = '' }
+  const flowAt = (h: string): Flow => (h === '#steps' ? 'steps' : 'auto')
+  here.flow = flowAt(location.hash)
+  function moved() { hash = location.hash; if (!hash.startsWith('#guide')) here.flow = flowAt(hash) }
+  function go(flow: Flow) { here.flow = flow; location.hash = flow === 'steps' ? 'steps' : '' }
+  const leaveGuide = () => { if (guide !== null) go(here.flow) }
 
-  const take = async (f?: File | null) => { if (!f) return; leaveGuide(); if (await isProject(f)) await app.openProject(f); else await app.open(f, f.name) }
+  async function take(f?: File | null) {
+    if (!f) return
+    leaveGuide()
+    if (!(await isProject(f))) return app.open(f, f.name)
+    // A project opens where it was made
+    try { const { saved, image } = await unpackProject(f), flow = saved.project.flow ?? 'auto'; go(flow); await apps[flow].restore(saved, image) } catch (e) { app.fail(e) }
+  }
+  async function reopen(k: Kept) { const flow = k.saved.project.flow ?? 'auto'; go(flow); await apps[flow].openRecent(k) }
   // The balloon is drawn by the app; the rest come from src/samples
   const balloon = drawnSample()
   const thumb = document.createElement('canvas')
@@ -52,13 +66,15 @@
       if (k === 's') { e.preventDefault(); void saveProject() }
     }
   }
+  /** There is nothing to print before the colours are chosen, so go to where the page can be seen */
+  function startDownload() { if (app.stop) app.tab = 'page'; download.open() }
   let saving = $state(false)
   async function saveProject() {
     if (!app.result || saving) return
     saving = true
     try { const f = await app.projectFile(); await save(f.name, f.data); app.say(`Saved as "${f.name}". Open that file here to continue, on any computer.`) } catch (e) { app.fail(e) } finally { saving = false }
   }
-  void app.listRecent()
+  $effect(() => { void app.listRecent() })
   const when = (t: number) => new Date(t).toLocaleDateString('en', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
   let allRecent = $state(false)
   function drop(e: DragEvent) { e.preventDefault(); over = false; void take(e.dataTransfer?.files[0]) }
@@ -101,14 +117,14 @@
   })
 </script>
 
-<svelte:document onvisibilitychange={() => { if (document.hidden) void app.flush() }} />
-<svelte:window onhashchange={() => (hash = location.hash)} onkeydown={keys} onpaste={pasteImage} ondragover={(e) => { e.preventDefault(); over = true }} ondragleave={(e) => { if (!e.relatedTarget) over = false }} ondrop={drop} />
+<svelte:document onvisibilitychange={() => { if (document.hidden) for (const a of Object.values(apps)) void a.flush() }} />
+<svelte:window onhashchange={moved} onkeydown={keys} onpaste={pasteImage} ondragover={(e) => { e.preventDefault(); over = true }} ondragleave={(e) => { if (!e.relatedTarget) over = false }} ondrop={drop} />
 <input bind:this={picker} type="file" accept="image/*,.tessela" hidden onchange={(e) => { take(e.currentTarget.files?.[0]); e.currentTarget.value = '' }} />
 
 <div class="app">
   <header>
     <h1><button class="home" title="Start screen" aria-label="Start screen" onclick={() => { leaveGuide(); if (app.image) void app.close() }}><svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><path d="M3 3h12l-4 11-8 2z" fill="#f6b73c" /><path d="M17 3h12v10l-15 1z" fill="#f4efe2" /><path d="M3 19l8-3 6 13H3z" fill="#e2603a" /><path d="M14 16l15-1v14H20z" fill="#6cc0b5" /></svg><span>Tessela</span></button></h1>
-    <nav class="places" aria-label="Main"><a href="#top" aria-current={guide === null ? 'page' : undefined}><Icon name="edit" /><span>Create</span></a><a href="#guide" aria-current={guide !== null ? 'page' : undefined}><Icon name="book" /><span>Guide</span></a></nav>
+    <nav class="places" aria-label="Main"><a href="#top" title="Create" aria-current={guide === null && !steps ? 'page' : undefined}><Icon name="edit" /><span>Create</span></a><a href="#steps" title="Step by step" aria-current={guide === null && steps ? 'page' : undefined}><Icon name="steps" /><span>Step by step</span></a><a href="#guide" title="Guide" aria-current={guide !== null ? 'page' : undefined}><Icon name="book" /><span>Guide</span></a></nav>
     {#if app.image && guide === null}
       <button class="icon" title="Undo (Ctrl+Z)" aria-label="Undo" disabled={!app.canUndo} onclick={() => app.undo()}><Icon name="undo" /></button>
       <button class="icon" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled={!app.canRedo} onclick={() => app.redo()}><Icon name="redo" /></button>
@@ -119,12 +135,13 @@
       <span class="grow"></span>
       <button class="open" title="Open an image or a saved project (Ctrl+O)" aria-label="Open" onclick={() => picker.click()}><Icon name="open" /><span>Open</span></button>
       <button class="open" title="Save the project as a file: image, settings and all your changes (Ctrl+S)" aria-label="Save project" disabled={!app.result || saving} onclick={saveProject}><Icon name="save" /><span>Save project</span></button>
-      <button class="primary" disabled={!app.result} onclick={() => download.open()}><Icon name="download" /><span>Download</span></button>
+      <button class="primary" disabled={!app.result} onclick={startDownload}><Icon name="download" /><span>Download</span></button>
     {/if}
   </header>
 
   <div class="work">
   <div class="editor" inert={guide !== null}>
+  {#key here.flow}
   {#if app.image}
     <nav class="tabs" aria-label="Picture"><button aria-pressed={app.pane === 'source'} onclick={() => (app.pane = 'source')}>Original</button><button aria-pressed={app.pane === 'result'} onclick={() => (app.pane = 'result')}>Result</button></nav>
     <main class={[(app.selectedRegion >= 0 || app.pickedIndex >= 0) && 'editing']} bind:this={main} style:--cols={columns} data-tab={app.pane}>
@@ -152,12 +169,12 @@
           <g stroke="var(--ink)" stroke-width="1.6" stroke-linejoin="round" fill="var(--panel)"><path d="M4 4h232v142H4z" /><path fill="#7cc3e0" d="M4 4h112v84C80 70 40 72 4 90z" /><path d="M116 4h120v78c-40-18-80-14-120 6z" /><path fill="#6fae5e" d="M4 90c36-18 76-20 112-2v58H4z" /><path d="M116 88c40-20 80-24 120-6v64H116z" /><path fill="#e2603a" d="M116 22c-22 0-34 14-34 30 0 20 18 28 26 42h8z" /><path d="M116 22c22 0 34 14 34 30 0 20-18 28-26 42h-8z" /><path d="M190 26a14 14 0 1 0 .1 0z" /></g>
           <g fill="var(--ink)" font-size="11" text-anchor="middle" font-family="Arial, sans-serif"><text x="133" y="60">1</text><text x="190" y="44">2</text><text x="218" y="62">3</text><text x="178" y="120">4</text></g>
         </svg>
-        <h2>Turn a picture into a colouring page</h2>
-        <p>Drop an image or a saved project here, paste one, or choose a file.</p>
-        <div><button class="primary" onclick={() => picker.click()} disabled={app.loading}>{app.loading ? 'Opening…' : 'Choose an image'}</button></div>
+        <h2>{steps ? 'First the regions, then the colours' : 'Turn a picture into a colouring page'}</h2>
+        <p>{steps ? 'Shape the regions until they are right. Then choose the colours, which never move a border. Drop an image here, paste one, or choose a file.' : 'Drop an image or a saved project here, paste one, or choose a file.'}</p>
+        <div><button class="primary" onclick={() => picker.click()} disabled={app.loading}>{app.loading ? 'Opening…' : 'Choose an image'}</button>{#if steps && apps.auto.image}<button onclick={() => app.adopt(apps.auto)} disabled={app.loading} title="Its settings and areas come along. What you have in Create stays as it is.">Use “{apps.auto.image.name}” from Create</button>{/if}</div>
         {#if app.recent.length}
           <p id="recent">Continue where you left off:</p>
-          <ul aria-labelledby="recent">{#each allRecent ? app.recent : app.recent.slice(0, 4) as k (k.id)}<li><button onclick={() => app.openRecent(k)} disabled={app.loading}><img src={k.thumb} alt="" />{k.name}<small>{when(k.when)}</small></button><button class="icon bin" title="Delete from this browser" aria-label={`Delete ${k.name}`} onclick={() => { if (confirm(`Delete "${k.name}" from this browser? This cannot be undone.`)) void app.forgetRecent(k.id) }}><Icon name="trash" size={14} /></button></li>{/each}</ul>
+          <ul aria-labelledby="recent">{#each allRecent ? app.recent : app.recent.slice(0, 4) as k (k.id)}<li><button onclick={() => reopen(k)} disabled={app.loading}><img src={k.thumb} alt="" />{k.name}<small>{when(k.when)}{k.saved.project.flow === 'steps' ? ', step by step' : ''}</small></button><button class="icon bin" title="Delete from this browser" aria-label={`Delete ${k.name}`} onclick={() => { if (confirm(`Delete "${k.name}" from this browser? This cannot be undone.`)) void app.forgetRecent(k.id) }}><Icon name="trash" size={14} /></button></li>{/each}</ul>
           {#if app.recent.length > 4}<button onclick={() => (allRecent = !allRecent)}>{allRecent ? 'Show fewer' : `Show all ${app.recent.length}`}</button>{/if}
         {/if}
         <p id="samples">Or try a sample:</p>
@@ -167,6 +184,7 @@
       </div>
     </main>
   {/if}
+  {/key}
   </div>
   {#if guide !== null}<Guide place={guide} sample={() => sample(samples[1])} />{/if}
   </div>
@@ -174,7 +192,7 @@
   {#if over && app.image}<div class="overlay">Drop to open this image</div>{/if}
   {#if app.message}<div class={['toast', app.message.error && 'error']} role={app.message.error ? 'alert' : 'status'}><span>{app.message.text}</span>{#if app.message.action}<button class="act" onclick={() => { const a = app.message!.action!; app.message = null; a.run() }}>{app.message.action.name}</button>{/if}<button class="icon" aria-label="Dismiss" onclick={() => (app.message = null)}><Icon name="close" size={15} /></button></div>{/if}
 </div>
-<DownloadDialog bind:this={download} {save} />
+{#key here.flow}<DownloadDialog bind:this={download} {save} />{/key}
 
 <style>
   .app { height: 100%; display: flex; flex-direction: column }
@@ -194,6 +212,7 @@
   .grow { flex: 1 }
   .places { display: flex; gap: 2px; align-self: stretch; margin: -7px 6px -7px 0 }
   .places a { display: flex; align-items: center; gap: 7px; padding: 3px 12px 0; color: inherit; text-decoration: none; font-weight: 600; border-bottom: 3px solid transparent; opacity: .8 }
+  header :global(svg) { flex: none }
   .places a:hover { background: rgb(255 255 255 / .12); opacity: 1 }
   .places a[aria-current] { border-bottom-color: #f6b73c; opacity: 1 }
   .work { flex: 1; min-height: 0; position: relative }
@@ -235,6 +254,10 @@
   .toast .act { background: transparent; border-color: color-mix(in srgb, currentColor 50%, transparent) }
   .toast button:hover:not(:disabled) { background: rgb(128 128 128 / .3) }
 
+  /* With an image open the header needs the room for its buttons */
+  @media (max-width: 1040px) { header:has(.open) .places span { display: none } header:has(.open) .places a { padding-inline: 10px } }
+  @media (max-width: 820px) { header button.open span { display: none } }
+
   /* Medium: both pictures on top, settings underneath */
   @media (max-width: 900px) {
     main:not(.start) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); grid-template-rows: minmax(0, 58fr) minmax(0, 42fr); gap: 1px; background: var(--line) }
@@ -257,10 +280,17 @@
     header button span, .zoom { display: none }
     /* With an image open there is only room for the way to the guide */
     header:has(.open) .places a[aria-current], header:has(.open) .places span { display: none }
-    header:has(.open) .places a { padding-inline: 10px }
+    header:has(.open) .places a { padding-inline: 8px }
     header button:not(.icon) { flex: none; padding: 6px 12px }
     main:not(.start):not(.editing) { grid-template-rows: minmax(0, 64fr) minmax(0, 36fr) }
     h1 { margin-right: 4px }
   }
-  @media (max-width: 400px) { header:has(.open) h1 span { display: none } }
+  @media (max-width: 460px) {
+    header:has(.open) h1 span { display: none }
+    header:has(.open) { gap: 2px; padding-inline: 8px }
+    header:has(.open) button:not(.icon, .home) { padding-inline: 9px }
+    header:has(.open) > :global(button.icon) { width: 34px }
+    header:has(.open) .places { margin-right: 0 }
+    header:has(.open) .grow { flex: 1 }
+  }
 </style>

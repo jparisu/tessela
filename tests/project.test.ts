@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { Pipeline } from '../src/engine/pipeline'
-import { readParams, readProject, VERSION, type SavedProject } from '../src/engine/project'
+import { readParams, readProject, VERSION, versionOf, type SavedProject } from '../src/engine/project'
 import { DEFAULTS } from '../src/engine/schema'
 import { sampleRegion } from '../src/engine/samples'
 import { fromZip, toZip } from '../src/export/writers'
@@ -34,6 +34,15 @@ describe('project files', () => {
     expect(back.saved).toEqual(saved)
     expect(new Uint8Array(await back.image.arrayBuffer())).toEqual(bytes)
     expect(back.image.type).toBe('image/png')
+  })
+  it('keep what belongs to the step-by-step way', () => {
+    const p = { ...project(), flow: 'steps' as const }, whole = { ...area([], 'none', { id: 'w' }), covers: 'all' as const, frozen: pl.freeze(p, 'all', 'iw', 'regions')! }
+    p.areas = [whole, area(box(0.1, 0.1, 0.5, 0.5), 'none', { id: 'c', colors: 4 })]
+    const again = readProject(JSON.parse(JSON.stringify({ ...saved, version: 2, project: p }))).project
+    expect(again).toEqual(p)
+    expect(paint(pl.run(again))).toEqual(paint(pl.run(p)))
+    expect([versionOf(p), versionOf(project())]).toEqual([2, 1])
+    for (const broken of [{ ...whole, frozen: { ...whole.frozen, keeps: 'x' } }, { ...whole, covers: 'x' }, { ...whole, colors: 'x' }]) expect(() => readProject({ ...saved, project: { ...p, areas: [broken] } })).toThrow('damaged')
   })
   it('give the same picture in another session', () => {
     const fresh = new Pipeline(); fresh.setImage(noisy())

@@ -2,7 +2,9 @@
   import { contrast, normaliseHex } from '../engine/color'
   import Help from './Help.svelte'
   import Icon from './Icon.svelte'
-  import { app } from './state.svelte'
+  import { useApp } from './state.svelte'
+
+  const app = useApp(), steps = app.flow === 'steps'
 
   const r = $derived(app.result)
   const ink = (h: string) => (contrast('#ffffff', h) > contrast('#111111', h) ? '#ffffff' : '#111111')
@@ -23,11 +25,27 @@
 </script>
 
 {#snippet freeze()}
-  {#if region?.frozen === 'no'}<button class="ice" title="Protect this region from every later change" onclick={() => app.freezeRegion()}><Icon name="lock" size={14} />Freeze</button>
-  {:else}<button class="ice" title="Allow changes again to everything frozen together with it" onclick={() => app.unfreezeRegion()}><Icon name="unlock" size={14} />Unfreeze</button>{/if}
+  {#if steps}<span class="hold" role="group" aria-label="Freeze">{#if region}<button class="ice" aria-pressed={region.shape !== 'no'} title="Protect the border of this region from every later change" onclick={() => app.holdPicked('regions', region.shape === 'no')}><Icon name={region.shape === 'no' ? 'unlock' : 'lock'} size={14} />{region.shape === 'no' ? 'Freeze' : 'Frozen'} border</button>{/if}
+    {#if !app.bare}{@const on = region ? region.frozen !== 'no' : app.pickedFrozen === 'all'}<button class="ice" aria-pressed={on} title={region ? 'Protect the colour of this region from every later change' : 'Every region that has this colour now keeps it, whatever you change later'} onclick={() => app.holdPicked('colours', !on)}><Icon name={on ? 'lock' : 'unlock'} size={14} />{on ? 'Frozen' : 'Freeze'} colour</button>{/if}</span>
+  {:else}  {#if region?.frozen === 'no'}<button class="ice" title="Protect this region from every later change" onclick={() => app.freezeRegion()}><Icon name="lock" size={14} />Freeze</button>
+  {:else}<button class="ice" title="Allow changes again to everything frozen together with it" onclick={() => app.unfreezeRegion()}><Icon name="unlock" size={14} />Unfreeze</button>{/if}{/if}
 {/snippet}
 
-{#if r}
+{#if r && app.bare}
+  <div class="bar">
+    {#if region}
+      <div class="card" role="dialog" aria-label="Selected region">
+        <div class="title"><span class="big" style:background={r.palette[region.color].hex}></span>
+          <div><strong>Selected region</strong><small>{region.shape === 'all' ? 'Frozen: nothing changes its border.' : region.shape === 'part' ? 'Part of its border is frozen.' : 'To change its shape, use the merge and cut tools above the result.'}</small></div>
+          <button class="icon" aria-label="Close" title="Close" onclick={() => app.deselect()}><Icon name="close" size={16} /></button></div>
+        <div class="line">{@render freeze()}</div>
+      </div>
+    {/if}
+    <div class="heading"><strong>{many(r.regions.length)}</strong><Help about="Regions" text="Each region is shown in its average colour in the photo. The colours to print are chosen in the next step. Click a region to freeze it." />
+      <button class="go" onclick={() => (app.tab = 'colours')}>Choose colours</button></div>
+    {#if issues}<p class="warn">{issues} of your changes {issues === 1 ? 'was' : 'were'} not applied. <button onclick={() => (app.tab = 'mine')}>Show</button></p>{/if}
+  </div>
+{:else if r}
   <div class="bar">
     {#if colour}
       <div class="card" role="dialog" aria-label={region ? 'Selected region' : `Colour ${index + 1}`}>
@@ -42,7 +60,7 @@
           <div class="line top"><span>{region ? 'Or use' : 'Or join with'}</span>
             <div class="mini">{#each r.palette as c, i}{#if i !== index}<button style:background={c.hex} style:color={ink(c.hex)} aria-label={`${region ? 'Use' : 'Join with'} colour ${i + 1}`} onclick={() => change(c.hex, false, true)}>{i + 1}</button>{/if}{/each}</div></div>
           {#if region}<div class="line"><button onclick={() => app.pick(index)}>Change colour {index + 1} everywhere instead</button>{@render freeze()}</div>
-          {:else}<div class="line"><button class="remove" onclick={() => app.removeColour()}><Icon name="trash" size={15} />Remove this colour</button><Help about="Remove this colour" text="Its regions take the closest of the remaining colours. Touching regions that end up with the same colour become one." /></div>{/if}
+          {:else}<div class="line"><button class="remove" onclick={() => app.removeColour()}><Icon name="trash" size={15} />Remove this colour</button><Help about="Remove this colour" text={'Its regions take the closest of the remaining colours.' + (steps && !app.project.params.joinSame ? '' : ' Touching regions that end up with the same colour become one.')} />{#if steps}{@render freeze()}{/if}</div>{/if}
         {/if}
       </div>
     {/if}
@@ -81,6 +99,8 @@
   .line.top > span { padding-top: 7px }
   .line.top { flex: 1 1 260px }
   .line > span { flex: none; color: var(--soft) }
+  .hold { display: flex; flex-wrap: wrap; gap: 6px }
+  .go { margin-left: auto; min-height: 30px; padding-block: 3px }
   .ice { display: flex; align-items: center; gap: 6px }
   .remove { display: flex; align-items: center; gap: 7px; color: var(--warn) }
   /* Little room: the card takes the place of the colour list */

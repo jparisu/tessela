@@ -7,7 +7,9 @@
   import type { Params } from '../engine/types'
   import Field from './Field.svelte'
   import Icon from './Icon.svelte'
-  import { app, LOOKS, newId } from './state.svelte'
+  import { LOOKS, newId, useApp } from './state.svelte'
+
+  const app = useApp()
 
   type Format = 'pdf' | 'svg' | 'png'
   type Mode = 'asis' | 'pack' | 'versions'
@@ -37,7 +39,7 @@
   const merged = (v: Version): Params => ({ ...app.project.params, ...v.changes })
   const field = (k: string) => FIELDS.find((f) => f.key === k)!
   // Leave out settings that belong to the image itself
-  const available = (v: Version) => FIELDS.filter((f) => !(f.key in v.changes) && f.section !== 'image' && f.key !== 'level' && (!f.when || f.when(merged(v))))
+  const available = (v: Version) => FIELDS.filter((f) => !(f.key in v.changes) && f.section !== 'image' && f.section !== 'frame' && (!f.flow || f.flow === app.flow) && f.key !== 'level' && (!f.when || f.when(merged(v))))
 
   const looks = { page: 'the page', coloured: 'coloured in, with numbers', finished: 'coloured in, without numbers', overlay: 'the page, without the photo behind it' }
   const asIs = $derived<Params>({ ...app.project.params, ...LOOKS[app.look] })

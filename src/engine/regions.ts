@@ -1,3 +1,5 @@
+import { deltaE, type Lab } from './color'
+
 
 /** 4-connected components of pixels that share a label (and, optionally, a group). */
 export function components(label: Int32Array, W: number, H: number, group?: Int32Array): { map: Int32Array; count: number } {
@@ -294,6 +296,29 @@ export function fuse(map: Int32Array, color: Int32Array, W: number, H: number, g
   const col = new Int32Array(c.count)
   for (let i = 0; i < map.length; i++) col[c.map[i]] = byColor[i]
   return { ...c, color: col }
+}
+
+/** Join touching regions that look alike, the closest first. `limit` is the difference allowed, for each pixel or everywhere. */
+export function joinAlike(map: Int32Array, count: number, W: number, H: number, lab: Float32Array, group: Int32Array, limit: number | Float32Array): Colored {
+  const gr = new Graph(map, count, W, H, lab, group), most = new Float64Array(count)
+  if (typeof limit === 'number') most.fill(limit)
+  else { for (let i = 0; i < map.length; i++) most[map[i]] += limit[i]; for (let q = 0; q < count; q++) most[q] /= gr.area[q] }
+  const mean = (q: number): Lab => [gr.sum[q * 3] / gr.area[q], gr.sum[q * 3 + 1] / gr.area[q], gr.sum[q * 3 + 2] / gr.area[q]]
+  const heap = new Heap(), cost = (e: number) => deltaE(mean(gr.a[e]), mean(gr.b[e]))
+  // Where the detail differs, the finer side decides
+  const queue = (e: number) => { const c = cost(e); if (c < Math.min(most[gr.a[e]], most[gr.b[e]])) heap.push(c, e) }
+  for (let e = 0; e < gr.a.length; e++) queue(e)
+  while (heap.size) {
+    const [k, e] = heap.pop()
+    if (gr.a[e] < 0 || Math.abs(cost(e) - k) > 1e-6) continue // gone, or queued again at its new cost
+    let p = gr.a[e], q = gr.b[e]
+    if (gr.adj[p].size > gr.adj[q].size) [p, q] = [q, p]
+    most[q] = Math.min(most[p], most[q])
+    gr.merge(p, q)
+    for (const x of gr.adj[q].values()) queue(x)
+  }
+  const r = relabel(map, resolve(gr.parent))
+  return { map: r.map, count: r.count, color: Int32Array.from({ length: r.count }, (_, q) => q) }
 }
 
 /** Straighten ragged borders: each pixel takes the colour most common around it. */

@@ -1,4 +1,5 @@
 import { rgbToLab } from './color'
+import { adjuster, sharpen } from './adjust'
 import { toOriginal, workingSize } from './geometry'
 import type { Params } from './types'
 
@@ -14,9 +15,7 @@ export function prepare(src: RGBA, p: Params): RGBA {
   const vx = ((ay[0] - o[0]) * src.width) / H, vy = ((ay[1] - o[1]) * src.height) / H
   const n = Math.min(4, Math.max(1, Math.ceil(Math.max(Math.hypot(ux, uy), Math.hypot(vx, vy)))))
   const enlarge = n === 1
-  const b = p.brightness * 1.27
-  const c = p.contrast >= 0 ? 1 + p.contrast / 50 : 1 + p.contrast / 125
-  const s = p.saturation >= 0 ? 1 + p.saturation / 50 : 1 + p.saturation / 100
+  const adjust = adjuster(p, src)
   const { data, width: sw, height: sh } = src
   const acc = [0, 0, 0]
   const add = (x: number, y: number, k: number) => {
@@ -43,12 +42,14 @@ export function prepare(src: RGBA, p: Params): RGBA {
           add(x0, y0 + 1, (1 - tx) * ty); add(x0 + 1, y0 + 1, tx * ty)
         } else add(Math.floor(sx), Math.floor(sy), 1 / (n * n))
       }
-      const grey = 0.299 * acc[0] + 0.587 * acc[1] + 0.114 * acc[2]
       const i = (y * W + x) * 4
-      for (let k = 0; k < 3; k++) out[i + k] = (grey + (acc[k] - grey) * s - 128) * c + 128 + b
+      adjust(acc)
+      out[i] = acc[0]; out[i + 1] = acc[1]; out[i + 2] = acc[2]
       out[i + 3] = 255
     }
   }
+  // Measured on the original, so that the draft, the preview and any crop all look the same
+  if (p.sharpness) sharpen(out, W, H, p.sharpness, Math.max(sw, sh) / Math.hypot(ux, uy))
   return { width: W, height: H, data: out }
 }
 

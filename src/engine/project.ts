@@ -4,8 +4,9 @@ import { PAPERS } from './paper'
 import { DEFAULTS, FIELDS, STYLES } from './schema'
 import type { Area, Basis, Edit, Frozen, Params, Project, Pt, Rect, Samples, Stroke } from './types'
 
-/** Raised only when an older app could no longer make sense of the file */
-export const VERSION = 1
+/** The newest kind of file this app reads. A project says which kind it needs: 2 only when it was made step by step */
+export const VERSION = 2
+export const versionOf = (p: Project) => (p.flow === 'steps' ? 2 : 1)
 export interface SavedProject {
   app: 'tessela'
   version: number
@@ -49,6 +50,7 @@ export function readParams(v: unknown): Params {
   if ([0, 90, 180, 270].includes(s.rotate as number)) p.rotate = s.rotate
   p.flipH = s.flipH === true; p.flipV = s.flipV === true
   if (s.crop) p.crop = rect(s.crop, 'crop')
+  if (typeof s.aspect === 'number' && s.aspect > 0.001 && s.aspect < 1000) p.aspect = s.aspect
   if (s.basis) {
     const b = obj(s.basis, 'settings')
     p.basis = { crop: rect(b.crop, 'crop'), paper: one(b.paper, Object.keys(PAPERS), 'paper'), paperW: num(b.paperW, 'paper', 10, 5000), paperH: num(b.paperH, 'paper', 10, 5000), margin: num(b.margin, 'paper', 0, 500) } satisfies Basis
@@ -59,17 +61,18 @@ function readFrozen(v: unknown): Frozen {
   const what = 'a frozen part', f = obj(v, what), w = num(f.w, what, 1, 4000), h = num(f.h, what, 1, 4000), runs = str(f.runs, what, 4e7)
   if (!Number.isInteger(w) || !Number.isInteger(h) || !/^[A-Za-z0-9+/]*={0,2}$/.test(runs)) throw new Bad(what)
   const colors = list(f.colors, what, 1e6).map((c) => { const o = obj(c, what); return { hex: hex(o.hex, what), origin: one(o.origin, ORIGINS, what) } })
-  const out: Frozen = { id: name(f.id, what), w, h, crop: rect(f.crop, what), runs, colors, done: list(f.done, what).map((d) => name(d, what)) }
+  const keeps = f.keeps === undefined ? 'both' : one(f.keeps, ['regions', 'colours', 'both'] as const, what)
+  const out: Frozen = { id: name(f.id, what), ...(keeps !== 'both' && { keeps }), w, h, crop: rect(f.crop, what), runs, colors, done: list(f.done, what).map((d) => name(d, what)) }
   let v2: Int32Array
   try { v2 = unpackRuns(runs, w * h) } catch { throw new Bad(what) }
   for (const q of v2) if (q >= colors.length || q < -1) throw new Bad(what)
   return out
 }
 function readArea(v: unknown): Area {
-  const what = 'an area', a = obj(v, what), covers = one(a.covers, ['inside', 'outside', 'rest'] as const, what)
+  const what = 'an area', a = obj(v, what), covers = one(a.covers, ['inside', 'outside', 'rest', 'all'] as const, what)
   return {
     id: name(a.id, what), points: pts(a.points, what), covers, use: one(a.use, ['none', 'single', 'detail'] as const, what),
-    level: a.level === null ? null : num(a.level, what, 0, 100), outline: a.outline === true, ...(a.frozen ? { frozen: readFrozen(a.frozen) } : {}),
+    level: a.level === null ? null : num(a.level, what, 0, 100), outline: a.outline === true, ...(a.colors !== undefined && { colors: Math.round(num(a.colors, what, 1, 60)) }), ...(a.frozen ? { frozen: readFrozen(a.frozen) } : {}),
   }
 }
 function readStroke(v: unknown): Stroke {
@@ -95,9 +98,10 @@ export function readProject(v: unknown): SavedProject {
   const i = obj(s.image, 'image'), p = obj(s.project, 'project'), type = str(i.type, 'image')
   if (type && !/^image\/[\w.+-]+$/.test(type)) throw new Bad('image')
   return {
-    app: 'tessela', version: VERSION, saved: str(s.saved, 'date'),
+    app: 'tessela', version: num(s.version, 'version'), saved: str(s.saved, 'date'),
     image: { name: str(i.name, 'image'), file: str(i.file, 'image'), type, width: num(i.width, 'image', 1), height: num(i.height, 'image', 1) },
     project: {
+      ...(p.flow === 'steps' && { flow: 'steps' as const }),
       params: readParams(p.params), areas: list(p.areas, 'an area', 2000).map(readArea), strokes: list(p.strokes, 'a detail mark').map(readStroke), edits: list(p.edits, 'a change').map(readEdit),
     },
     ...(s.result ? { result: readFrozen(s.result) } : {}),

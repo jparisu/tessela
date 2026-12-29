@@ -22,9 +22,28 @@ export interface Params {
   crop: Rect
   /** What the conversion was made for. Follows the crop and the page only when asked to */
   basis: Basis
+  /** Degrees the picture is turned clockwise to level it, on top of the quarter turns. Frames only, like the crop */
+  angle: number
+  /** Width of the original divided by its height: what an angle is measured on */
+  aspect: number
+  /** Size of the finished picture against the original, in percent. Frames only */
+  resize: number
+  /** Width against height, in percent. Frames only */
+  stretch: number
+  // Light and colour of the source image
+  autoLevels: boolean
   brightness: number
   contrast: number
+  shadows: number
+  highlights: number
+  midtones: number
   saturation: number
+  vibrance: number
+  warmth: number
+  greenMagenta: number
+  hue: number
+  effect: 'none' | 'grey' | 'sepia' | 'invert'
+  sharpness: number
   resolution: number
   // Regions
   method: Method
@@ -35,12 +54,16 @@ export interface Params {
   minArea: number
   minWidth: number
   trimThin: number
+  /** Step by step only: touching regions that differ less than this in colour become one */
+  alike: number
   // Colours
   maxColors: number
   minColorDistance: number
   distinctive: number
   colorMode: 'auto' | 'mixed' | 'only'
   lockedColors: string[]
+  /** Step by step only: touching regions that got the same colour become one */
+  joinSame: boolean
   // Lines
   lines: boolean
   lineColor: string
@@ -76,21 +99,28 @@ export interface Area {
   id: string
   /** The outline drawn; empty for the rest of the picture and for a region frozen from the result */
   points: Pt[]
-  /** Which side of the outline is meant. 'rest' is everything no outline goes around */
-  covers: 'inside' | 'outside' | 'rest'
+  /** Which side of the outline is meant. 'rest' is everything no outline goes around, 'all' the whole picture */
+  covers: 'inside' | 'outside' | 'rest' | 'all'
   /** 'none' only marks the place; 'single' makes it one region; 'detail' gives it its own detail level */
   use: 'none' | 'single' | 'detail'
   /** Detail level inside, on the scale of the main one. null = the same as the rest */
   level: number | null
   /** With 'detail': no region may cross the outline */
   outline: boolean
+  /** Step by step only: the most colours to use here, chosen for this part alone. Absent = coloured with the rest */
+  colors?: number
   /** Regions and colours that no setting or tool may change */
   frozen?: Frozen
 }
 
+/** What a freeze protects: the borders of the regions, their colours, or both */
+export type Keeps = 'regions' | 'colours' | 'both'
+
 /** The regions of a part of the picture, exactly as they were. */
 export interface Frozen {
   id: string
+  /** Absent = both. With 'colours', new regions take the colour that was at their place */
+  keeps?: Keeps
   /** Size of the conversion it was taken from, and the part of the image that covered */
   w: number
   h: number
@@ -125,7 +155,15 @@ export type Edit =
   | { id: string; kind: 'merge'; into: Samples; from: Samples }
   | { id: string; kind: 'split'; at: Samples; line: Pt[] }
 
+/**
+ * How a picture is made. 'auto': regions and colours together, each influencing the other. 'steps': first the regions,
+ * then the colours, which never move a border.
+ */
+export type Flow = 'auto' | 'steps'
+
 export interface Project {
+  /** Absent = auto */
+  flow?: Flow
   params: Params
   areas: Area[]
   strokes: Stroke[]
@@ -139,8 +177,9 @@ export interface RegionInfo {
   rings: number[][]
   /** Belongs to an area with a drawn outline */
   drawn: boolean
-  /** How much of it is frozen */
+  /** How much of its colour is frozen, and of its shape. Only step by step can the two differ */
   frozen: 'no' | 'part' | 'all'
+  shape: 'no' | 'part' | 'all'
   /** Ids of the frozen parts it belongs to */
   frozenBy: string[]
   /** Its number in {@link Result.full} */
@@ -189,7 +228,7 @@ export interface Result {
   regionMap: Int32Array
   /** The conversion before it was cropped and turned; the same object as regionMap when it was not */
   full: { width: number; height: number; map: Int32Array }
-  /** 1 where the picture is frozen */
+  /** Where the picture is frozen: 1 = its regions, or step by step also 2 = its colours, 3 = both */
   frozen: Uint8Array | null
   regions: RegionInfo[]
   palette: PaletteEntry[]

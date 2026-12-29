@@ -14,7 +14,7 @@
 <nav aria-label="Steps"><a href="#guide/algorithms/prepare">Prepare</a><a href="#guide/algorithms/smooth">Smooth</a><a href="#guide/algorithms/divide">Divide</a><a href="#guide/algorithms/merge">Merge</a><a href="#guide/algorithms/palette">Choose colours</a><a href="#guide/algorithms/clean">Clean up</a><a href="#guide/algorithms/edits">Your changes</a><a href="#guide/algorithms/outlines">Outlines</a><a href="#guide/algorithms/numbers">Numbers</a><a href="#guide/algorithms/page">Files</a></nav>
 
 {@render head('prepare', '1. Prepare the image')}
-<p>Crop, rotation, flips, resizing, brightness, contrast and saturation happen in a single pass. When the image shrinks, several source pixels are averaged for each new one, which keeps thin lines and removes noise. Transparent areas become white paper. The result is then converted to CIELAB.</p>
+<p>The image is brought to working size and its light and colour are changed in a single pass, followed by sharpening or softening if you asked for it. When the image shrinks, several source pixels are averaged for each new one, which keeps thin lines and removes noise. Transparent areas become white paper. The result is then converted to CIELAB.</p>
 {@render pic('step-1-prepared', 'The image at working size, slightly brighter and more saturated')}
 {@render settings('prepare')}
 
@@ -68,11 +68,16 @@
 {@render pic('step-7-clean', 'About 200 regions, each one large enough for a pencil')}
 {@render settings('clean')}
 
+<h4>The order in Step by step</h4>
+<p>The same parts run in another order. After merging, touching regions that look alike are joined, most similar pair first, until no pair is closer than "Join similar neighbours". The clean-up follows, with every region counted as its own colour, and then your merges and cuts. From here on the borders are fixed.</p>
+<p>Only then are the colours chosen, from the average colour of each finished region. An area with its own number of colours gets its own palette. Colours from different palettes that look nearly equal become one pencil. Neighbours of the same colour stay apart unless you ask to join them.</p>
+
 {@render head('edits', '7. Apply your changes')}
 <p>Recoloured, merged and cut regions, and changed, joined or removed colours are applied last, on top of the automatic result. The app remembers the <em>place</em> you changed as points on the original image, not a region number. When a setting changes and the regions are new, each change is matched to the region that now covers that place. If none fits, the change is skipped and marked under "My changes".</p>
 <p>Two touching regions of the same colour normally become one. Those you <strong>cut</strong> are remembered as separate and stay apart until you merge them.</p>
 <p>A <strong>frozen</strong> part is a copy of the finished regions and colours, laid over every later conversion. Regions that lie mostly inside the area are kept whole; of the others, the part inside is kept. When a new automatic colour is almost the same as a frozen one, the frozen one is used, so you do not need two nearly equal pencils.</p>
-<p>Crop, rotation, flips and page size come after all this. They only frame the finished regions.</p>
+<p>In Step by step a frozen part may hold only the regions or only the colours. Frozen regions are laid in before the colours are chosen. Frozen colours are put back at the end, each on the region that now covers most of its place.</p>
+<p>Crop, straightening, rotation, flips, stretching and page size come after all this. They only frame the finished regions.</p>
 
 {@render head('outlines', '8. Draw the outlines')}
 <p>Each border between two regions is traced once and shared by both, so no line is drawn twice and no gap can open. The pixel steps are then smoothed with a method after <strong>Taubin</strong>: a smoothing pass followed by a partial push back, so shapes keep their size. Points where three regions meet stay fixed. Finally, <strong>Ramer–Douglas–Peucker</strong> removes points that lie almost on a straight line, which keeps files small.</p>

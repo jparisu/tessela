@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { FIELDS, SECTIONS, STYLES, styleParams, type Field } from '../../engine/schema'
+  import { FIELDS, SECTIONS, STEPS, STYLES, styleParams, type Field } from '../../engine/schema'
   import { DETAILS, picture, STEP_NAMES } from './details'
 
   const styles = STYLES.map((s) => ({ name: s.name, p: styleParams(s.id) }))
@@ -15,7 +15,7 @@
 
 <h2>Every setting, and what it does</h2>
 <p class="lead">Start with a style and the detail level. The rest is here for when you want something specific.</p>
-<p>Settings are remembered in your browser and used for the next image. A marked setting differs from the chosen style; click the arrow beside it to put it back. Sizes are in millimetres on paper, because what matters is whether a pencil fits.</p>
+<p>Settings are remembered in your browser and used for the next image, except those under "Crop and size". Create and Step by step each remember their own. A marked setting differs from the chosen style; click the arrow beside it to put it back. Sizes are in millimetres on paper, because what matters is whether a pencil fits.</p>
 
 <h3>Style</h3>
 <p>A starting point for the detail level, colours, lines and numbers. You can change anything afterwards.</p>
@@ -23,14 +23,14 @@
 
 {#each SECTIONS as s (s.id)}
   <h3>{s.name}</h3>
-  <p>{s.hint} <span class="where">Found under {s.tab === 'picture' ? 'Picture' : 'Page'}.</span></p>
+  <p>{s.hint} <span class="where">In Create under {s.tab === 'picture' ? 'Picture' : 'Page'}, in Step by step under {STEPS.find((x) => x.id === s.step)!.name}.</span></p>
   {#each FIELDS.filter((f) => f.section === s.id) as f (f.key)}
     {@const d = DETAILS[f.key as keyof typeof DETAILS]}
     <article id={`guide-${f.key}`} tabindex="-1">
       <h4>{f.label}</h4>
       <p>{f.help} {d.more}</p>
       {#if d.pictures}<div class="compare">{#each d.pictures as x}<figure><img src={picture(x.src)} alt="" loading="lazy" /><figcaption>{x.name}</figcaption></figure>{/each}</div>{/if}
-      <p class="facts">{#if range(f)}<span>Range: {range(f)}</span>{/if}<span>Starts at: {start(f)}</span><span>Used in: <a href={`#guide/algorithms/${d.step}`}>{STEP_NAMES[d.step]}</a></span></p>
+      <p class="facts">{#if f.flow === 'steps'}<strong>Only in Step by step</strong>{/if}{#if range(f)}<span>Range: {range(f)}</span>{/if}<span>Starts at: {start(f)}</span><span>Used in: <a href={`#guide/algorithms/${d.step}`}>{STEP_NAMES[d.step]}</a></span></p>
     </article>
   {/each}
   {#if s.id === 'colours'}
@@ -43,7 +43,7 @@
 {/each}
 
 <h3>Changes to one image</h3>
-<p>Crop, rotation, areas, detail marks, and changes to single colours or regions are not settings. They belong to the open image and are listed under "My changes", where each can be removed. See <a href="#guide/algorithms/edits">how they are kept</a> when a setting changes.</p>
+<p>Areas, detail marks, frozen parts, and changes to single colours or regions are not settings. They belong to the open image and are listed under "My changes" ("Changes" in Step by step), where each can be removed. See <a href="#guide/algorithms/edits">how they are kept</a> when a setting changes.</p>
 
 <style>
   article { padding: 16px 0 4px; border-top: 1px solid var(--line) }

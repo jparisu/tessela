@@ -14,13 +14,15 @@ This is the Colosseum sample on the start screen, with the settings it opens wit
 
 - Follows the real edges of the picture and keeps every region large enough for a pencil
 - Chooses clearly different colours, or uses the pencils you have
+- Works in one go, or step by step: settle the regions first, then choose colours without moving a border
+- Improves the photo first: crop, straighten, resize, light, colour, sharpness and effects
 - Lets you give each part of the picture its own detail level, and merge, cut and recolour regions
-- Freezes the parts that are finished, so later changes leave them alone
+- Freezes what is finished, so later changes leave it alone: a region, a colour, a part of the picture, all borders or all colours
 - Saves the whole project as one file, and keeps recent ones in the browser
 - Prints in any size, from a photo to A2, as PDF, SVG or PNG
 - Downloads four pages at once: finished picture, lines, lines with numbers, and colours with their RGB values
 
-New here? Follow the [tutorial](https://jparisu.github.io/tessela/#guide/tutorial). The guide also explains [every setting](https://jparisu.github.io/tessela/#guide/settings) and [each algorithm](https://jparisu.github.io/tessela/#guide/algorithms).
+New here? Follow the [tutorial](https://jparisu.github.io/tessela/#guide/tutorial). The guide also explains the [step-by-step way](https://jparisu.github.io/tessela/#guide/steps), [every setting](https://jparisu.github.io/tessela/#guide/settings) and [each algorithm](https://jparisu.github.io/tessela/#guide/algorithms).
 
 ## Run it yourself
 

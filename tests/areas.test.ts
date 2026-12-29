@@ -40,6 +40,7 @@ describe('framing never changes the conversion', () => {
   }
   it.each<[string, Partial<Params>]>([
     ['rotation', { rotate: 90 }], ['half a turn', { rotate: 180 }], ['a flip', { flipH: true }], ['all together', { rotate: 270, flipV: true, crop: { x: 0.2, y: 0.1, w: 0.6, h: 0.7 } }],
+    ['a level horizon', { angle: 7, aspect: 1.5 }], ['levelled, turned, flipped and cropped', { angle: -20, aspect: 1.5, rotate: 90, flipH: true, crop: { x: 0.1, y: 0.2, w: 0.7, h: 0.6 } }], ['a stretch', { stretch: 140 }],
     ['another paper', { paper: 'a2' }], ['a small paper, upright', { paper: 'a6', orientation: 'portrait', margin: 0 }],
   ])('%s', (_, view) => expect(looks(view).wrong).toBeLessThan(0.01))
   it('a crop keeps regions and colours, and numbers what is left from 1', () => {

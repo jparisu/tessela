@@ -1,13 +1,17 @@
 <script lang="ts">
   import type { Area } from '../engine/types'
   import Icon from './Icon.svelte'
-  import { app } from './state.svelte'
+  import { aspects, useApp } from './state.svelte'
+
+  const app = useApp(), steps = app.flow === 'steps'
 
   let { area }: { area: Area } = $props()
   const main = $derived(app.project.params.level)
-  const use = $derived(area.frozen ? 'frozen' : area.use)
+  const held = $derived(aspects(area.frozen))
+  const use = $derived(held.includes('regions') ? 'frozen' : area.use)
   const level = $derived(area.level ?? main)
-  const text = $derived(use === 'frozen' ? 'Regions and colours stay as they are here, whatever you change.'
+  const text = $derived(steps && area.frozen ? `${held.length === 2 ? 'Regions and colours stay as they are' : held[0] === 'regions' ? 'The regions stay as they are, their colours may change' : 'New regions here take the colours of now'}.`
+    : use === 'frozen' ? 'Regions and colours stay as they are here, whatever you change.'
     : use === 'single' ? 'All of it is one region.'
     : use === 'detail' ? '' : 'What is this area for?')
 
@@ -23,7 +27,17 @@
     <button class="icon" title="Delete this area" aria-label="Delete this area" onclick={() => app.removeArea(area.id)}><Icon name="trash" size={16} /></button>
     <button class="icon" title="Done" aria-label="Done" onclick={() => (app.areaId = null)}><Icon name="close" size={16} /></button></div>
   <div class="row">
-    {#if use === 'frozen'}
+    {#if steps}
+      {#if use !== 'frozen'}<div class="uses" role="group" aria-label="What this area is for">
+        <button aria-pressed={use === 'single'} title="Make everything in it a single region" onclick={() => app.changeArea(area.id, { use: use === 'single' ? 'none' : 'single' })}>One region</button>
+        <button aria-pressed={use === 'detail'} title="Give it more or less detail than the rest" onclick={detail}>Own detail</button>
+      </div>{/if}
+      {#if !app.stop && !held.includes('colours')}<button aria-pressed={!!area.colors} title="Choose the colours of this part on their own, with their own maximum" onclick={() => app.changeArea(area.id, { colors: area.colors ? undefined : 6 })}>Own colours</button>{/if}
+      <div class="uses" role="group" aria-label="Freeze">
+        {#each app.stop ? ['regions'] as const : ['regions', 'colours'] as const as what}{@const on = held.includes(what)}<button aria-pressed={on} title={what === 'regions' ? 'Protect the borders here from every later change' : 'Protect the colours here from every later change'} onclick={() => app.holdArea(area.id, what, !on)}><Icon name={on ? 'lock' : 'unlock'} size={14} />{on ? 'Frozen' : 'Freeze'} {what}</button>{/each}
+      </div>
+      {#if area.points.length && !area.frozen}{@render invert()}{/if}
+    {:else if use === 'frozen'}
       <button onclick={() => app.unfreezeArea(area.id)}><Icon name="unlock" size={15} />Unfreeze</button>
     {:else}
       <div class="uses" role="group" aria-label="What this area is for">
@@ -31,9 +45,15 @@
         <button aria-pressed={use === 'detail'} title="Give it more or less detail than the rest" onclick={detail}>Own detail</button>
         <button title="Protect its regions and colours from every later change" onclick={() => app.freezeArea(area.id)}><Icon name="lock" size={14} />Freeze</button>
       </div>
-      {#if area.points.length}<button aria-pressed={area.covers === 'outside'} title="Use everything outside this shape instead of the inside" onclick={() => app.changeArea(area.id, { covers: area.covers === 'outside' ? 'inside' : 'outside' })}><Icon name="invert" size={15} /><span>Invert</span></button>{/if}
+      {#if area.points.length}{@render invert()}{/if}
     {/if}
   </div>
+  {#snippet invert()}<button aria-pressed={area.covers === 'outside'} title="Use everything outside this shape instead of the inside" onclick={() => app.changeArea(area.id, { covers: area.covers === 'outside' ? 'inside' : 'outside' })}><Icon name="invert" size={15} /><span>Invert</span></button>{/snippet}
+  {#if area.colors && !app.stop && !held.includes('colours')}
+    <div class="row"><label class="level"><span>Up to</span><input type="range" min="1" max="30" step="1" value={area.colors} aria-label="Most colours in this area"
+      oninput={(e) => app.changeArea(area.id, { colors: +e.currentTarget.value }, 'colors' + area.id, true)} onchange={(e) => app.changeArea(area.id, { colors: +e.currentTarget.value }, 'colors' + area.id)} /><output>{area.colors}</output></label>
+      <small title="Nearly equal colours elsewhere in the picture become one pencil">colours here</small></div>
+  {/if}
   {#if use === 'detail'}
     <div class="row">
       <label class="level"><span>Detail</span><input type="range" min="0" max="100" step="1" value={level} aria-label="Detail level of this area"

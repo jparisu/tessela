@@ -1,18 +1,30 @@
 <script lang="ts">
   import { normaliseHex } from '../engine/color'
-  import { baseline, FIELDS, isChanged, levelParams, SECTIONS, STYLES, type Section as Id } from '../engine/schema'
+  import { artPixels } from '../engine/geometry'
+  import { baseline, fieldsOf, isChanged, levelParams, SECTIONS, STEPS, STYLES, type Section as Id } from '../engine/schema'
   import type { Area, Edit, Params } from '../engine/types'
   import Field from './Field.svelte'
   import Help from './Help.svelte'
   import Icon, { type IconName } from './Icon.svelte'
   import Section from './Section.svelte'
-  import { app, type SourceTool, type ResultTool } from './state.svelte'
+  import { aspects, useApp, type SourceTool, type ResultTool, type Tab } from './state.svelte'
+
+  const app = useApp(), steps = app.flow === 'steps'
 
   const p = $derived(app.project.params)
-  const fields = (s: Id) => FIELDS.filter((f) => f.section === s && (!f.when || f.when(p)))
+  const fields = (s: Id) => fieldsOf(s, app.flow).filter((f) => !f.when || f.when(p))
+  const tabs: { id: Tab; name: string }[] = steps ? [...STEPS, { id: 'mine', name: 'Changes' }] : [{ id: 'picture', name: 'Picture' }, { id: 'page', name: 'Page' }, { id: 'mine', name: 'My changes' }]
+  const sections = $derived(SECTIONS.filter((s) => (steps ? s.step : s.tab) === app.tab))
+  const intro = $derived(({
+    picture: 'How your image is turned into regions and colours.', page: 'How the page looks when printed: size, legend, numbers and lines.',
+    image: 'First get the photo ready. You can come back to any step at any time.',
+    regions: 'Decide the shapes. Each region shows its average colour for now. The colours come next, and will not move a border.',
+    colours: 'Choose the pencils. Your regions stay exactly as they are.', mine: '',
+  } satisfies Record<Tab, string>)[app.tab])
+  const at = $derived(STEPS.findIndex((s) => s.id === app.tab))
   /** Settings of a section that differ from the chosen style */
   const changed = (s: Id): (keyof Params)[] => [
-    ...FIELDS.filter((f) => f.section === s && isChanged(p, f.key)).map((f) => f.key),
+    ...fieldsOf(s, app.flow).filter((f) => isChanged(p, f.key)).map((f) => f.key),
     ...(s === 'colours' && p.colorMode !== 'auto' ? ['colorMode' as const] : []),
   ]
   function putBack(keys: (keyof Params)[]) {
@@ -38,10 +50,12 @@
 
   // ---- My changes
   const issue = (id: string) => app.result?.issues.find((i) => i.id === id)
-  const purpose = (a: Area) => (a.frozen ? 'Frozen' : a.use === 'single' ? 'One region' : a.use === 'detail' ? `Detail ${a.level ?? p.level}${a.outline ? ', fixed outline' : ''}` : 'No purpose yet')
+  const FROZEN = { both: 'Frozen', regions: 'Regions frozen', colours: 'Colours frozen' }
+  const purpose = (a: Area) => (a.frozen ? FROZEN[a.frozen.keeps ?? 'both'] : a.use === 'single' ? 'One region' : a.use === 'detail' ? `Detail ${a.level ?? p.level}${a.outline ? ', fixed outline' : ''}` : a.colors ? '' : 'No purpose yet') + (a.colors ? `${a.frozen || a.use !== 'none' ? ', ' : ''}${a.colors} colours` : '')
   const is = (...k: Edit['kind'][]) => app.project.edits.filter((e) => k.includes(e.kind))
   const cropped = $derived(p.crop.w < 0.9999 || p.crop.h < 0.9999)
-  const turned = $derived(p.rotate !== 0 || p.flipH || p.flipV)
+  const turned = $derived(p.rotate !== 0 || p.flipH || p.flipV || p.angle !== 0)
+  const resized = $derived(p.resize !== 100 || p.stretch !== 100)
   const broken = $derived(app.result?.issues.filter((i) => !i.soft).length ?? 0)
   const starts: { icon: IconName; name: string; hint: string; source?: SourceTool; result?: ResultTool }[] = [
     { icon: 'lasso', name: 'Mark an area', hint: 'Draw around something on the original. Then make it one region, give it its own detail level, or freeze it as it is.', source: 'lasso' },
@@ -51,10 +65,52 @@
     { icon: 'cut', name: 'Cut a region in two', hint: 'Draw a short line across a region in the result, or across the thin bridge between two parts. They stay apart, even with the same colour.', result: 'split' },
   ]
   function begin(s: (typeof starts)[number]) {
+    if (steps) app.tab = s.result === 'select' ? 'colours' : 'regions'
     if (s.source) { app.sourceTool = s.source; app.pane = 'source' }
     if (s.result) { app.resultTool = s.result; app.pane = 'result' }
   }
+
+  // ---- Size in pixels
+  let locked = $state(true)
+  const natural = $derived(app.image ? artPixels({ ...p, resize: 100, stretch: 100 }, app.image.width, app.image.height) : { w: 1, h: 1 })
+  const size = $derived(app.image ? artPixels(p, app.image.width, app.image.height) : { w: 1, h: 1 })
+  function resize(side: 'w' | 'h', el: HTMLInputElement) {
+    const v = Math.round(+el.value), fine = (x: number, a: number, b: number) => Math.min(b, Math.max(a, Math.round(x * 100) / 100))
+    if (v > 0) {
+      const next = { ...size, [side]: v }
+      if (locked) app.patch({ resize: fine(side === 'w' ? (100 * v) / ((natural.w * p.stretch) / 100) : (100 * v) / natural.h, 10, 400) })
+      else app.patch({ resize: fine((100 * next.h) / natural.h, 10, 400), stretch: fine((100 * (next.w / next.h)) / (natural.w / natural.h), 50, 200) })
+    }
+    el.value = String(size[side])
+  }
+  const turn = (by: 90 | 270) => app.patch({ rotate: ((p.rotate + by) % 360) as 0 })
 </script>
+
+{#snippet framing()}
+  <div class="add tight">
+    <button onclick={() => { app.pane = 'source'; void app.startCrop() }}><Icon name="crop" size={16} />Crop</button>
+    <button class="icon" title="Rotate left" aria-label="Rotate left" onclick={() => turn(270)}><Icon name="rotateL" /></button>
+    <button class="icon" title="Rotate right" aria-label="Rotate right" onclick={() => turn(90)}><Icon name="rotateR" /></button>
+    <button class="icon" title="Flip left to right" aria-label="Flip left to right" onclick={() => app.flip('h')}><Icon name="flipH" /></button>
+    <button class="icon" title="Flip top to bottom" aria-label="Flip top to bottom" onclick={() => app.flip('v')}><Icon name="flipV" /></button>
+  </div>
+{/snippet}
+
+{#snippet pixels()}
+  {#if p.paper === 'image'}
+    <div class="label">Size in pixels <Help about="Size in pixels" text="The exact size of the result as PNG or SVG. Untick Keep proportions to stretch the picture into another shape." /></div>
+    <div class="add tight"><input type="number" min="1" value={size.w} aria-label="Width in pixels" onchange={(e) => resize('w', e.currentTarget)} /><span>×</span><input type="number" min="1" value={size.h} aria-label="Height in pixels" onchange={(e) => resize('h', e.currentTarget)} />
+      <label class="check"><input type="checkbox" bind:checked={locked} />Keep proportions</label></div>
+  {/if}
+{/snippet}
+
+{#snippet hold(what: 'regions' | 'colours')}
+  {@const on = aspects(app.whole?.frozen).includes(what)}
+  <Section name="Freeze" hint={what === 'regions' ? 'Protects every border from later changes. To protect only a part, mark an area on the original or click a region in the result.' : 'Protects the colour of every region from later changes. To protect less, click a region, a colour below the result, or mark an area.'} bind:open={app.sections.whole}>
+    <label class="check"><input type="checkbox" checked={on} onchange={(e) => { const el = e.currentTarget; void app.holdArea(null, what, el.checked).then(() => (el.checked = aspects(app.whole?.frozen).includes(what))) }} />Freeze all {what}</label>
+    <p class="note">{what === 'regions' ? (on ? 'No setting moves a border now. Colours can still change.' : 'Do this once you like the shapes.') : on ? 'Every region keeps its colour. A region you change later takes the colour that was there.' : 'Do this once you like the colours.'}</p>
+  </Section>
+{/snippet}
 
 {#snippet list(s: Id)}
   {#each fields(s) as f (f.key)}
@@ -83,19 +139,19 @@
   </li>
 {/snippet}
 
-<div class="tabs" role="tablist" aria-label="Settings">
-  {#each [['picture', 'Picture'], ['page', 'Page'], ['mine', 'My changes']] as const as [id, name]}
+<div class={['tabs', steps && 'steps']} role="tablist" aria-label={steps ? 'Steps' : 'Settings'}>
+  {#each tabs as { id, name }}
     <button role="tab" id={`tab-${id}`} aria-selected={app.tab === id} aria-controls="tabpanel" onclick={() => (app.tab = id)}>{name}
       {#if id === 'mine' && app.changeCount}<b class={broken ? 'alert' : ''}>{app.changeCount}</b>{/if}</button>
   {/each}
 </div>
 
 <div class="scroll" role="tabpanel" id="tabpanel" aria-labelledby={`tab-${app.tab}`}>
-  {#if app.tab === 'picture'}
-    <p class="intro">How your image is turned into regions and colours.</p>
-    {#if app.frozenCount}<p class="cold"><Icon name="lock" size={14} /><span>{app.frozenCount === 1 ? 'One part is' : `${app.frozenCount} parts are`} frozen, and not changed by these settings. <button class="link" onclick={() => { app.tab = 'mine'; app.sections.areas = true }}>Show</button></span></p>{/if}
-    {#each SECTIONS.filter((s) => s.tab === 'picture') as s (s.id)}
-      <Section name={s.name} hint={s.hint} bind:open={app.sections[s.id]} changed={changed(s.id).length} onreset={() => putBack(changed(s.id))}>
+  {#if app.tab !== 'mine'}
+    <p class="intro">{#if at >= 0}<strong>Step {at + 1} of {STEPS.length}.</strong>{' '}{/if}{intro}</p>
+    {#if app.frozenCount && app.tab !== 'page' && app.tab !== 'image'}<p class="cold"><Icon name="lock" size={14} /><span>{app.frozenCount === 1 ? 'One part is' : `${app.frozenCount} parts are`} frozen, and not changed by these settings. <button class="link" onclick={() => { app.tab = 'mine'; app.sections.areas = true }}>Show</button></span></p>{/if}
+    {#each sections as s (s.id)}
+      <Section name={steps && s.id === 'main' ? 'Detail' : s.name} hint={s.hint} bind:open={app.sections[s.id]} changed={changed(s.id).length} onreset={() => putBack(changed(s.id))}>
         {#if s.id === 'main'}
           <div class="label">Style <Help about="Style" text="A starting point for everything. It also sets line widths and number sizes on the Page tab. You can change any setting afterwards." /></div>
           <div class="segments" role="group" aria-label="Style">
@@ -103,7 +159,10 @@
           </div>
           <p class="note">{STYLES.find((s) => s.id === p.style)!.hint}{allChanged ? app.lent ? `. Fine-tuned for this ${app.lent.from}.` : `. Adjusted by you in ${allChanged} place${allChanged === 1 ? '' : 's'}.` : ''}</p>
         {/if}
+        {#if s.id === 'frame'}{@render framing()}{/if}
         {@render list(s.id)}
+        {#if s.id === 'frame'}{@render pixels()}{/if}
+        {#if s.id === 'paper' || s.id === 'frame'}{@render refit()}{/if}
         {#if s.id === 'colours'}
           <div class="label">Your own colours <Help about="Your own colours" text="Automatic: the app chooses. Include mine: yours are always used and the app adds the rest. Only mine: nothing else is used. To change a colour of the finished page instead, click it below the result." /></div>
           <div class="segments" role="group" aria-label="How to use your colours">
@@ -127,22 +186,18 @@
         {/if}
       </Section>
     {/each}
-    {@render stored()}
-  {:else if app.tab === 'page'}
-    <p class="intro">How the page looks when printed: size, legend, numbers and lines.</p>
-    {#each SECTIONS.filter((s) => s.tab === 'page') as s (s.id)}
-      <Section name={s.name} hint={s.hint} bind:open={app.sections[s.id]} changed={changed(s.id).length} onreset={() => putBack(changed(s.id))}>{@render list(s.id)}{#if s.id === 'paper'}{@render refit()}{/if}</Section>
-    {/each}
+    {#if steps && (app.tab === 'regions' || app.tab === 'colours')}{@render hold(app.tab)}{/if}
     {@render stored()}
   {:else}
     <p class="intro">What you changed by hand on this image. It is applied on top of the settings, and applied again whenever a setting changes.</p>
     {#if broken}<p class="alertbox">{broken} change{broken === 1 ? ' was' : 's were'} not applied. The reason is next to {broken === 1 ? 'it' : 'each'}. </p>{/if}
     {@render refit()}
-    {#if cropped || turned}
-      <Section name="Framing" hint="Crop, rotation and flips of the original. They never change your regions or colours." bind:open={app.sections.framing}>
+    {#if cropped || turned || resized}
+      <Section name="Framing" hint="Crop, rotation, flips and size of the original. They never change your regions or colours." bind:open={app.sections.framing}>
       <ul class="list">
         {#if cropped}<li><span>Cropped</span><button class="icon" aria-label="Undo crop" title="Undo crop" onclick={() => app.patch({ crop: { x: 0, y: 0, w: 1, h: 1 } })}><Icon name="trash" size={15} /></button></li>{/if}
-        {#if turned}<li><span>Rotated or flipped</span><button class="icon" aria-label="Undo rotation and flips" title="Undo" onclick={() => app.patch({ rotate: 0, flipH: false, flipV: false })}><Icon name="trash" size={15} /></button></li>{/if}
+        {#if turned}<li><span>{p.angle && !p.rotate && !p.flipH && !p.flipV ? 'Straightened' : 'Rotated or flipped'}</span><button class="icon" aria-label="Undo rotation and flips" title="Undo" onclick={() => app.patch({ rotate: 0, flipH: false, flipV: false, angle: 0 })}><Icon name="trash" size={15} /></button></li>{/if}
+        {#if resized}<li><span>Resized to {size.w} × {size.h} px</span><button class="icon" aria-label="Undo resizing" title="Undo" onclick={() => app.patch({ resize: 100, stretch: 100 })}><Icon name="trash" size={15} /></button></li>{/if}
       </ul></Section>
     {/if}
     {#if app.project.areas.length || app.project.strokes.length}
@@ -150,7 +205,7 @@
       <ul class="list">
         {#each app.project.areas as a (a.id)}
           {@const no = issue(a.id)}
-          <li class={[app.areaId === a.id && 'on', no && 'bad']}><span><button class="link" title="Show it on the original, to change it" onclick={() => { app.pane = a.points.length || a.covers === 'rest' ? 'source' : 'result'; app.showArea(a) }}>{app.nameOf(a)}</button>{#if no}<small>{no.message}</small>{/if}</span>
+          <li class={[app.areaId === a.id && 'on', no && 'bad']}><span><button class="link" title="Show it on the original, to change it" onclick={() => { app.pane = a.points.length || a.covers !== 'inside' ? 'source' : 'result'; app.showArea(a) }}>{app.nameOf(a)}</button>{#if no}<small>{no.message}</small>{/if}</span>
             <em>{#if a.frozen}<Icon name="lock" size={13} />{/if}{purpose(a)}</em>
             <button class="icon" aria-label={`Remove ${app.nameOf(a)}`} title={a.frozen ? 'Remove, and allow changes again' : 'Remove'} onclick={() => app.removeArea(a.id)}><Icon name="trash" size={15} /></button></li>
         {/each}
@@ -169,6 +224,10 @@
     <p class="stored">Belongs to this image only, and is saved with the project.</p>
   {/if}
 </div>
+{#if at >= 0}
+  <div class="next">{#if at}<button onclick={() => (app.tab = STEPS[at - 1].id)}>Back</button>{/if}
+    {#if at < STEPS.length - 1}<button class="primary" onclick={() => (app.tab = STEPS[at + 1].id)}>Next: {STEPS[at + 1].name}<Icon name="expand" size={15} /></button>{/if}</div>
+{/if}
 
 <style>
   .tabs { display: flex; border-bottom: 1px solid var(--line); padding: 0 8px }
@@ -176,6 +235,14 @@
   .tabs button[aria-selected='true'] { color: var(--ink); border-bottom-color: var(--accent) }
   .tabs b { display: inline-block; min-width: 19px; padding: 0 5px; margin-left: 3px; border-radius: 10px; background: var(--brand); color: var(--brand-ink); font-size: 12px; line-height: 19px }
   .tabs b.alert { background: #a3260f; color: #fff }
+  .steps { padding: 0 4px }
+  .steps button { padding-inline: 5px; flex: 1 1 auto }
+  .next { display: flex; gap: 8px; justify-content: space-between; padding: 8px 14px; border-top: 1px solid var(--line) }
+  .next .primary { margin-left: auto; display: flex; align-items: center; gap: 5px }
+  .check { display: flex; align-items: center; gap: 8px; min-height: 34px }
+  .tight { margin: 2px 0 6px }
+  .tight > button:not(.icon) { display: flex; align-items: center; gap: 7px }
+  .tight input[type='number'] { width: 78px }
   .scroll { overflow-y: auto; padding: 12px 14px 20px; flex: 1; min-height: 0; scrollbar-gutter: stable }
   .intro { color: var(--soft); margin-bottom: 12px }
   .label { display: flex; align-items: center; gap: 6px; font-weight: 550; margin: 4px 0 6px }

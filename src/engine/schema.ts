@@ -1,12 +1,13 @@
 import { PAPERS } from './paper'
-import type { Params, Style } from './types'
+import type { Flow, Params, Style } from './types'
 
 export const DEFAULTS: Params = {
   style: 'standard', level: 50,
   rotate: 0, flipH: false, flipV: false, crop: { x: 0, y: 0, w: 1, h: 1 },
-  basis: { crop: { x: 0, y: 0, w: 1, h: 1 }, paper: 'image', paperW: 210, paperH: 297, margin: 10 }, brightness: 0, contrast: 0, saturation: 0, resolution: 1000,
-  method: 'edges', detail: 55, smoothing: 35, edgeScale: 1, smallShapes: 60, minArea: 16, minWidth: 2.5, trimThin: 45,
-  maxColors: 14, minColorDistance: 8, distinctive: 60, colorMode: 'auto', lockedColors: [],
+  basis: { crop: { x: 0, y: 0, w: 1, h: 1 }, paper: 'image', paperW: 210, paperH: 297, margin: 10 }, angle: 0, aspect: 1, resize: 100, stretch: 100,
+  autoLevels: false, brightness: 0, contrast: 0, shadows: 0, highlights: 0, midtones: 0, saturation: 0, vibrance: 0, warmth: 0, greenMagenta: 0, hue: 0, effect: 'none', sharpness: 0, resolution: 1000,
+  method: 'edges', detail: 55, smoothing: 35, edgeScale: 1, smallShapes: 60, minArea: 16, minWidth: 2.5, trimThin: 45, alike: 5,
+  maxColors: 14, minColorDistance: 8, distinctive: 60, colorMode: 'auto', lockedColors: [], joinSame: false,
   lines: true, lineColor: '#4a4a4a', lineWidth: 0.25, lineStyle: 'solid', outlineSmooth: 45, frame: true,
   numbers: true, numberColor: '#5c5c5c', numberSize: 2.8, numberMin: 1.4, numberBold: false, numberRepeat: 55, numberBridge: 2.5, tinyRegions: 'leader',
   fill: 'none', tint: 25, paper: 'image', paperW: 210, paperH: 297, orientation: 'auto', margin: 10, legend: 'none', dpi: 300, pngScale: 1,
@@ -14,11 +15,11 @@ export const DEFAULTS: Params = {
 
 /** Region settings at three points of the master detail level; anything between or beyond is interpolated. */
 const LEVELS = [
-  { at: 20, detail: 28, smoothing: 55, smallShapes: 50, minArea: 110, minWidth: 7, trimThin: 55, outlineSmooth: 75 },
-  { at: 50, detail: 55, smoothing: 35, smallShapes: 60, minArea: 16, minWidth: 2.5, trimThin: 45, outlineSmooth: 45 },
-  { at: 80, detail: 78, smoothing: 20, smallShapes: 75, minArea: 6, minWidth: 1.7, trimThin: 35, outlineSmooth: 35 },
+  { at: 20, detail: 28, smoothing: 55, smallShapes: 50, minArea: 110, minWidth: 7, trimThin: 55, outlineSmooth: 75, alike: 7 },
+  { at: 50, detail: 55, smoothing: 35, smallShapes: 60, minArea: 16, minWidth: 2.5, trimThin: 45, outlineSmooth: 45, alike: 5 },
+  { at: 80, detail: 78, smoothing: 20, smallShapes: 75, minArea: 6, minWidth: 1.7, trimThin: 35, outlineSmooth: 35, alike: 3.5 },
 ]
-export const LEVEL_KEYS = ['detail', 'smoothing', 'smallShapes', 'minArea', 'minWidth', 'trimThin', 'outlineSmooth'] as const
+export const LEVEL_KEYS = ['detail', 'smoothing', 'smallShapes', 'minArea', 'minWidth', 'trimThin', 'outlineSmooth', 'alike'] as const
 
 export function levelParams(level: number): Pick<Params, (typeof LEVEL_KEYS)[number]> {
   const [a, b] = level < 50 ? [LEVELS[0], LEVELS[1]] : [LEVELS[1], LEVELS[2]], t = (level - a.at) / (b.at - a.at)
@@ -34,9 +35,9 @@ export function levelParams(level: number): Pick<Params, (typeof LEVEL_KEYS)[num
  * The settings a part of the picture has at its own detail level. Fine-tuning done on top of the main level counts
  * here too, so an area at the main level looks exactly like the rest.
  */
-export function localParams(p: Params, level: number): Pick<Params, 'detail' | 'smoothing' | 'minArea' | 'minWidth'> {
+export function localParams(p: Params, level: number): Pick<Params, 'detail' | 'smoothing' | 'minArea' | 'minWidth' | 'alike'> {
   const a = levelParams(p.level), b = levelParams(level), within = (v: number) => Math.min(100, Math.max(0, v))
-  return { detail: within(p.detail + b.detail - a.detail), smoothing: within(p.smoothing + b.smoothing - a.smoothing), minArea: (p.minArea * b.minArea) / a.minArea, minWidth: (p.minWidth * b.minWidth) / a.minWidth }
+  return { detail: within(p.detail + b.detail - a.detail), smoothing: within(p.smoothing + b.smoothing - a.smoothing), minArea: (p.minArea * b.minArea) / a.minArea, minWidth: (p.minWidth * b.minWidth) / a.minWidth, alike: Math.max(0, p.alike + b.alike - a.alike) }
 }
 
 export const STYLES: { id: Style; name: string; hint: string; params: Partial<Params> }[] = [
@@ -45,7 +46,9 @@ export const STYLES: { id: Style; name: string; hint: string; params: Partial<Pa
   { id: 'detailed', name: 'Detailed', hint: 'Many small regions, for patient adults', params: { level: 80, maxColors: 28, minColorDistance: 5, lineWidth: 0.18, numberSize: 2, numberMin: 1.1, numberRepeat: 45, numberBridge: 1.8 } },
 ]
 /** Settings that belong to one image rather than to the person's preferences */
-export const IMAGE_KEYS = ['crop', 'rotate', 'flipH', 'flipV', 'basis'] as const
+export const IMAGE_KEYS = ['crop', 'rotate', 'flipH', 'flipV', 'angle', 'aspect', 'resize', 'stretch', 'basis'] as const
+/** Those that only frame a finished conversion. Together they decide which part is shown, and how */
+export const FRAME_KEYS = ['crop', 'rotate', 'flipH', 'flipV', 'angle', 'aspect', 'stretch'] as const
 
 /** Every setting as the style defines it, before the person changed anything. */
 export function styleParams(style: Style): Params {
@@ -56,16 +59,21 @@ export function styleParams(style: Style): Params {
 export const baseline = (p: Params): Params => ({ ...styleParams(p.style), ...levelParams(p.level) })
 export const isChanged = (p: Params, k: keyof Params) => JSON.stringify(p[k]) !== JSON.stringify(baseline(p)[k])
 
-export type Key = Exclude<keyof Params, 'crop' | 'basis' | 'lockedColors' | 'style'>
-export type Section = 'main' | 'regions' | 'colours' | 'image' | 'lines' | 'numbers' | 'paper'
-export const SECTIONS: { id: Section; tab: 'picture' | 'page'; name: string; hint: string }[] = [
-  { id: 'main', tab: 'picture', name: 'Style and detail', hint: 'The settings that matter most. The sections below are only for fine-tuning.' },
-  { id: 'regions', tab: 'picture', name: 'Regions', hint: 'How the image is divided. The detail level sets most of these for you.' },
-  { id: 'colours', tab: 'picture', name: 'Colours', hint: 'How colours are chosen, and which ones you insist on.' },
-  { id: 'image', tab: 'picture', name: 'Image adjustments', hint: 'Changes to the photo before it is converted.' },
-  { id: 'paper', tab: 'page', name: 'Size and legend', hint: 'Size of the result, colour legend and fill.' },
-  { id: 'numbers', tab: 'page', name: 'Numbers', hint: 'The numbers printed inside the regions.' },
-  { id: 'lines', tab: 'page', name: 'Lines', hint: 'The outlines around the regions.' },
+export type Key = Exclude<keyof Params, 'crop' | 'basis' | 'aspect' | 'lockedColors' | 'style'>
+export type Section = 'main' | 'regions' | 'colours' | 'image' | 'frame' | 'lines' | 'numbers' | 'paper'
+/** The steps of the step-by-step way, in order */
+export const STEPS = [{ id: 'image', name: 'Image' }, { id: 'regions', name: 'Regions' }, { id: 'colours', name: 'Colours' }, { id: 'page', name: 'Page' }] as const
+export type Step = (typeof STEPS)[number]['id']
+/** `tab` is where a section is found when a picture is made automatically, `step` where when made step by step */
+export const SECTIONS: { id: Section; tab: 'picture' | 'page'; step: Step; name: string; hint: string }[] = [
+  { id: 'main', tab: 'picture', step: 'regions', name: 'Style and detail', hint: 'The settings that matter most. The sections below are only for fine-tuning.' },
+  { id: 'regions', tab: 'picture', step: 'regions', name: 'Regions', hint: 'How the image is divided. The detail level sets most of these for you.' },
+  { id: 'colours', tab: 'picture', step: 'colours', name: 'Colours', hint: 'How colours are chosen, and which ones you insist on.' },
+  { id: 'frame', tab: 'picture', step: 'image', name: 'Crop and size', hint: 'Which part of the image is used, the way round it is, and its size. None of this changes your regions or colours, and it belongs to this image only.' },
+  { id: 'image', tab: 'picture', step: 'image', name: 'Light and colour', hint: 'Changes to the photo before it is converted. The original file is never touched.' },
+  { id: 'paper', tab: 'page', step: 'page', name: 'Size and legend', hint: 'Size of the result, colour legend and fill.' },
+  { id: 'numbers', tab: 'page', step: 'page', name: 'Numbers', hint: 'The numbers printed inside the regions.' },
+  { id: 'lines', tab: 'page', step: 'page', name: 'Lines', hint: 'The outlines around the regions.' },
 ]
 
 export interface Field {
@@ -81,17 +89,38 @@ export interface Field {
   options?: { value: string | number; label: string; group?: string }[]
   /** Hide the control when it has no effect */
   when?: (p: Params) => boolean
+  /** Has a meaning only in this way of working */
+  flow?: Flow
 }
+
+/** Sections of a tab. Step by step, the number of colours is a matter for the step in which they are chosen. */
+export const sectionOf = (f: Field, flow: Flow): Section => (flow === 'steps' && f.key === 'maxColors' ? 'colours' : f.section)
+export const fieldsOf = (s: Section, flow: Flow) => FIELDS.filter((f) => sectionOf(f, flow) === s && (!f.flow || f.flow === flow))
 
 export const FIELDS: Field[] = [
   { key: 'level', label: 'Detail level', section: 'main', type: 'range', min: 0, max: 100, step: 1, help: 'Left: a few big regions. Right: many small ones. It sets everything under Regions, so fine-tune there afterwards.' },
+  { key: 'angle', label: 'Straighten', section: 'frame', type: 'range', min: -45, max: 45, step: 0.5, unit: '°', help: 'Turns the picture a little, for example to level a horizon. The edges are cropped just enough to leave no empty corners.' },
+  { key: 'resize', label: 'Resize', section: 'frame', type: 'range', min: 10, max: 400, step: 1, unit: '%', when: (p) => p.paper === 'image', help: 'Size of the result compared with your image, for PNG and SVG files. 100% keeps the pixels of the original. Enlarge a small image to keep its numbers readable.' },
+  { key: 'stretch', label: 'Stretch', section: 'frame', type: 'range', min: 50, max: 200, step: 1, unit: '%', help: 'Width compared with height. Below 100% makes the picture narrower, above 100% wider.' },
+
+  { key: 'autoLevels', label: 'Automatic levels', section: 'image', type: 'toggle', help: 'Makes the darkest part black and the lightest part white. A quick cure for a flat, hazy or dark photo.' },
   { key: 'brightness', label: 'Brightness', section: 'image', type: 'range', min: -100, max: 100, step: 1, help: 'Lighten or darken the photo before converting it.' },
   { key: 'contrast', label: 'Contrast', section: 'image', type: 'range', min: -100, max: 100, step: 1, help: 'More contrast separates shapes more clearly.' },
+  { key: 'shadows', label: 'Shadows', section: 'image', type: 'range', min: -100, max: 100, step: 1, help: 'Lightens or darkens only the dark parts. Raise it to find shapes hidden in shade.' },
+  { key: 'highlights', label: 'Highlights', section: 'image', type: 'range', min: -100, max: 100, step: 1, help: 'Lightens or darkens only the light parts. Lower it to bring back clouds and pale skin.' },
+  { key: 'midtones', label: 'Midtones', section: 'image', type: 'range', min: -100, max: 100, step: 1, help: 'Lightens or darkens everything between black and white, which both stay as they are.' },
   { key: 'saturation', label: 'Saturation', section: 'image', type: 'range', min: -100, max: 100, step: 1, help: 'Stronger or weaker colours. −100 is black and white.' },
+  { key: 'vibrance', label: 'Vibrance', section: 'image', type: 'range', min: -100, max: 100, step: 1, help: 'Like saturation, but mostly for dull colours, so that strong ones do not become garish.' },
+  { key: 'warmth', label: 'Warmth', section: 'image', type: 'range', min: -100, max: 100, step: 1, help: 'Left is bluer, right is more orange. Corrects lamp light or gives a mood.' },
+  { key: 'greenMagenta', label: 'Green to magenta', section: 'image', type: 'range', min: -100, max: 100, step: 1, help: 'Left is greener, right is pinker. Corrects the tint of neon light.' },
+  { key: 'hue', label: 'Turn the hue', section: 'image', type: 'range', min: -180, max: 180, step: 1, unit: '°', help: 'Moves every colour around the colour wheel, for fantasy versions of a picture.' },
+  { key: 'effect', label: 'Effect', section: 'image', type: 'choice', options: [{ value: 'none', label: 'None' }, { value: 'grey', label: 'Black and white' }, { value: 'sepia', label: 'Sepia' }, { value: 'invert', label: 'Negative' }], help: 'Applied last, over all other changes of light and colour.' },
+  { key: 'sharpness', label: 'Sharpen or soften', section: 'image', type: 'range', min: -100, max: 100, step: 1, help: 'Right makes edges crisper, which helps with a blurry photo. Left softens, which removes fine texture.' },
   { key: 'resolution', label: 'Working size', section: 'image', type: 'range', min: 400, max: 1800, step: 100, unit: 'px', help: 'Longer side of the image used for the conversion. Higher follows edges better but takes longer. Print sharpness does not depend on it.' },
 
   { key: 'detail', label: 'Number of regions', section: 'regions', type: 'range', min: 0, max: 100, step: 1, help: 'How far similar areas are merged. Low leaves a few regions, high leaves many.' },
   { key: 'minArea', label: 'Smallest region', section: 'regions', type: 'range', min: 1, max: 300, step: 1, unit: 'mm²', help: 'Regions smaller than this on paper are joined to a neighbour. 25 mm² is a 5 × 5 mm square.' },
+  { key: 'alike', label: 'Join similar neighbours', section: 'regions', type: 'range', min: 0, max: 30, step: 0.5, flow: 'steps', help: 'Touching regions whose average colours differ less than this become one. It keeps a clear sky or a plain wall from falling into bands. 0 turns it off.' },
   { key: 'method', label: 'Method', section: 'regions', type: 'choice', options: [{ value: 'edges', label: 'Follow edges (best)' }, { value: 'smooth-kmeans', label: 'Smooth, then group colours' }, { value: 'meanshift', label: 'Mean shift' }, { value: 'kmeans', label: 'Group colours only' }], help: 'How the image is first divided. "Follow edges" gives the cleanest shapes; the others can suit posters, soft photos or flat drawings.' },
   { key: 'smoothing', label: 'Smoothing', section: 'regions', type: 'range', min: 0, max: 100, step: 1, when: (p) => p.method !== 'kmeans', help: 'Removes texture such as fur or grain while keeping edges.' },
   { key: 'edgeScale', label: 'Edge softness', section: 'regions', type: 'range', min: 0.3, max: 4, step: 0.1, help: 'Raise it for blurry or noisy photos, lower it for crisp drawings.' },
@@ -102,6 +131,8 @@ export const FIELDS: Field[] = [
   { key: 'maxColors', label: 'Maximum colours', section: 'main', type: 'range', min: 2, max: 60, step: 1, help: 'An upper limit. Fewer are used when more would look alike.' },
   { key: 'minColorDistance', label: 'Avoid similar colours', section: 'colours', type: 'range', min: 0, max: 40, step: 0.5, help: 'Colours closer than this are merged, and the free slot goes to a colour that is really different. 0 allows any; above 15 only clearly distinct colours remain.' },
   { key: 'distinctive', label: 'Keep rare colours', section: 'colours', type: 'range', min: 0, max: 100, step: 1, help: 'Gives small areas with a colour of their own a better chance of keeping it.' },
+
+  { key: 'joinSame', label: 'Join same colours', section: 'colours', type: 'toggle', flow: 'steps', help: 'Regions that touch and got the same colour become one. Turn it off and their borders are back. Frozen regions and those you cut apart stay separate.' },
 
   { key: 'lines', label: 'Show lines', section: 'lines', type: 'toggle', help: 'Draw the outlines. Without lines and numbers, a fully coloured page looks like a finished picture.' },
   { key: 'lineWidth', label: 'Line width', section: 'lines', when: (p) => p.lines, type: 'range', min: 0.05, max: 2, step: 0.05, unit: 'mm', help: 'Thickness of the outlines on paper.' },
@@ -130,3 +161,6 @@ export const FIELDS: Field[] = [
   { key: 'dpi', label: 'PNG resolution', section: 'paper', type: 'range', min: 100, max: 600, step: 50, unit: 'dpi', when: (p) => p.paper !== 'image', help: 'Only for PNG downloads. PDF and SVG are sharp at any size.' },
   { key: 'pngScale', label: 'PNG enlargement', section: 'paper', type: 'range', min: 0.5, max: 4, step: 0.5, unit: '×', when: (p) => p.paper === 'image', help: 'Only for PNG downloads. 1 gives exactly the pixels of your image. Enlarge a small image to keep its numbers readable.' },
 ]
+
+/** Settings that change the pixels of the source image before it is converted */
+export const ADJUST_KEYS = FIELDS.filter((f) => f.section === 'image').map((f) => f.key)

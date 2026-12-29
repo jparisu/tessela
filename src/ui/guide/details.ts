@@ -16,7 +16,7 @@ export const picture = (name: string) => files[`./img/${name}.webp`]
  * A new setting without an entry here does not compile.
  */
 export const DETAILS: Record<Exclude<Key, 'rotate' | 'flipH' | 'flipV' | 'colorMode'>, { step: Step; more: string; pictures?: { src: string; name: string }[] }> = {
-  level: { step: 'merge', more: 'Moves seven region settings together: number of regions, smoothing, small shapes, smallest region, narrowest region, trim and outline smoothness. Moving it again overwrites changes you made to those.',
+  level: { step: 'merge', more: 'Moves the region settings together: number of regions, smoothing, small shapes, smallest region, narrowest region, trim and outline smoothness, and step by step also how alike neighbours must be to join. Moving it again overwrites changes you made to those.',
     pictures: [{ src: 'level-20', name: '20' }, { src: 'level-50', name: '50' }, { src: 'level-80', name: '80' }] },
   maxColors: { step: 'palette', more: 'Fewer colours mean fewer pencils and bigger regions, because neighbours that end up with the same colour become one. The count can stay below the limit when "Avoid similar colours" finds nothing different enough to add.',
     pictures: [{ src: 'colors-6', name: '6' }, { src: 'colors-14', name: '14' }, { src: 'colors-28', name: '28' }] },
@@ -38,6 +38,21 @@ export const DETAILS: Record<Exclude<Key, 'rotate' | 'flipH' | 'flipV' | 'colorM
     pictures: [{ src: 'similar-0', name: '0' }, { src: 'similar-10', name: '10' }, { src: 'similar-25', name: '25' }] },
   distinctive: { step: 'palette', more: 'At 0, a colour counts by the area it covers. Higher values narrow the gap between large and small areas, so purple flowers in a green field get their own pencil. The price is fewer shades for the large areas.' },
 
+  angle: { step: 'page', more: 'Like the crop, it frames the finished conversion, so your regions and colours stay the same. The corners decide how much is cropped: the more it turns, the smaller the part that is left. You can also set it while cropping.' },
+  resize: { step: 'page', more: 'For exact pixels, type the width or height below. It changes only the files you download: regions are still measured in millimetres on the page, and lines and numbers grow and shrink with the picture.' },
+  stretch: { step: 'page', more: 'The regions keep their size on paper and are only pulled in one direction.' },
+  autoLevels: { step: 'prepare', more: 'Half a percent of the darkest and lightest pixels is ignored, so that a few specks do not decide for the whole photo.' },
+  shadows: { step: 'prepare', more: 'Black itself stays black.' },
+  highlights: { step: 'prepare', more: 'White itself stays white.' },
+  midtones: { step: 'prepare', more: 'Gentler than brightness, which moves black and white too and can lose detail at both ends.' },
+  vibrance: { step: 'prepare', more: 'A good first choice for portraits, because skin changes little.' },
+  warmth: { step: 'prepare', more: 'It moves red and blue in opposite directions before anything else changes.' },
+  greenMagenta: { step: 'prepare', more: 'Together with Warmth it can balance almost any light.' },
+  hue: { step: 'prepare', more: 'Brightness stays the same, and greys stay grey.' },
+  effect: { step: 'prepare', more: 'With black and white or sepia the regions follow light and dark only, and fewer colours are needed.' },
+  sharpness: { step: 'prepare', more: 'Sharpening also brings out noise, so raise Smoothing if the regions become ragged.' },
+  alike: { step: 'merge', more: 'When a picture is made automatically, touching regions join because they get the same colour. Step by step there are no colours yet, so this does it instead. The number is the difference a person sees: 2 is just noticeable, 10 is clearly another colour.' },
+  joinSame: { step: 'palette', more: 'When a picture is made automatically this always happens. Step by step you decide, because your regions come first.' },
   brightness: { step: 'prepare', more: 'Helps when dark areas run together: lifting the shadows gives the conversion more to work with. Very bright or dark parts lose detail at the ends of the scale. It also changes the colours of the page.' },
   contrast: { step: 'prepare', more: 'Positive values spread the tones and give clearer regions. Negative values pull them together, which brings back detail in deep shadows and bright skies.' },
   saturation: { step: 'prepare', more: 'A little more, 10 to 20, usually makes a page more pleasant to colour and separates hues better. At −100 only the greys remain, for a page in shades of one pencil.' },

@@ -8,7 +8,9 @@
   import type { Pt } from '../engine/types'
   import Icon, { type IconName } from './Icon.svelte'
   import Viewer from './Viewer.svelte'
-  import { app, type Look, type ResultTool } from './state.svelte'
+  import { useApp, type Look, type ResultTool } from './state.svelte'
+
+  const app = useApp()
 
   let line = $state.raw<Pt[]>([])
   let mergeFrom = $state(-1)
@@ -18,10 +20,12 @@
   const tools: { id: ResultTool; icon: IconName; name: string }[] = [
     { id: 'select', icon: 'select', name: 'Select a region' }, { id: 'merge', icon: 'merge', name: 'Merge two regions' }, { id: 'split', icon: 'cut', name: 'Cut a region in two' },
   ]
-  const looks: { id: Look; name: string; hint: string }[] = [
+  const looks: { id: Look; name: string; hint: string }[] = $derived(app.stop ? [
+    { id: 'finished', name: 'Regions', hint: 'Every region in its average colour' }, { id: 'page', name: 'Lines', hint: 'Only the borders' }, { id: 'overlay', name: 'Over photo', hint: 'The borders over your image' },
+  ] : [
     { id: 'page', name: 'Page', hint: 'The page to print' }, { id: 'coloured', name: 'Coloured', hint: 'Coloured in, with numbers' },
     { id: 'finished', name: 'Finished', hint: 'Coloured in, without numbers' }, { id: 'overlay', name: 'Over photo', hint: 'The page over your image' },
-  ]
+  ])
   const hint = $derived(tool === 'merge' ? (mergeFrom < 0 ? 'Click the region to keep.' : 'Now click the neighbour to join to it.') : tool === 'split' ? 'Draw a short line right across a region, or across the bridge between two parts.' : '')
   $effect(() => { void app.result; mergeFrom = -1; hoverRegion = -1 })
   const choose = (t: ResultTool) => { line = []; mergeFrom = -1; app.resultTool = t; app.sheet = 0 }
@@ -130,7 +134,7 @@
     const partly = crossed.find((q) => end(cut[0], q) && end(cut[cut.length - 1], q))
     if (partly === undefined) return app.say('Nothing was cut. The line has to go right across a region, from one side to the other.')
     app.splitRegion(partly, l)
-    if (r.regions[partly].frozen !== 'all') app.say('The two sides are still joined somewhere else. Cut there too, and they come apart.')
+    if (r.regions[partly].shape !== 'all') app.say('The two sides are still joined somewhere else. Cut there too, and they come apart.')
   }
 </script>
 

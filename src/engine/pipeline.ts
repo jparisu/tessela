@@ -1,16 +1,16 @@
-import { hexToLab, type Lab } from './color'
+import { deltaE, hexToLab, labToHex, type Lab } from './color'
 import { applyEdits, type EditedState } from './edits'
-import { layIce, takeFrozen, type Ice } from './frozen'
-import { absorbPockets, edgeDistance, buildMergeTree, components, cutTree, dissolveStrips, fuse, Graph, majority, mergeSmall, priceOf, relabel, trimThin, watershed, type Colored, type MergeTree } from './regions'
+import { colourIce, forgetOthers, layIce, takeFrozen, type Ice } from './frozen'
+import { absorbPockets, edgeDistance, buildMergeTree, components, cutTree, dissolveStrips, fuse, Graph, majority, joinAlike, mergeSmall, priceOf, relabel, trimThin, watershed, type Colored, type MergeTree } from './regions'
 import { gradient, meanShift, smoothImage } from './filters'
-import { basisView, contains, toArt, toOriginal, type View } from './geometry'
+import { basisView, contains, cropOf, stretchOf, toArt, toOriginal, type View } from './geometry'
 import { conversionScale, layout } from './paper'
 import { choosePalette, claimLocked, followFrozen, nearest, protectBorders, type Border, type PaletteOptions, type Swatch } from './palette'
 import { placeLabels } from './labels'
 import { prepare, toLabImage, type RGBA } from './prepare'
 import { traceArcs } from './contours'
-import { localParams } from './schema'
-import type { Area, Frozen, Issue, Params, Project, Pt, Result, Stroke } from './types'
+import { ADJUST_KEYS, FRAME_KEYS, localParams } from './schema'
+import type { Area, Frozen, Issue, Keeps, Params, Project, Pt, Result, Stroke } from './types'
 
 /** Remembers the last output of each step and reuses it while the inputs are unchanged. */
 class Stage<T> {
@@ -29,7 +29,19 @@ interface Prepared { img: RGBA; lab: Float32Array; W: number; H: number }
 interface Guides { group: Int32Array; singles: Set<number>; outlined: Map<number, string>; level: Float32Array | null }
 interface Base { map: Int32Array; tree: MergeTree }
 interface Framed { map: Int32Array; W: number; H: number; ids: number[]; frozen: Uint8Array | null }
-interface Cut { map: Int32Array; count: number; mean: Float32Array; area: Float64Array; radius: Float32Array; borders: Border[] }
+interface Measured { mean: Float32Array; area: Float64Array; borders: Border[] }
+interface Cut extends Measured { map: Int32Array; count: number; radius: Float32Array }
+/** Step by step: the finished regions, before any colour is chosen */
+interface Shaped extends EditedState, Measured {}
+interface Coloured { palette: Swatch[]; color: Int32Array }
+type Dyed = Coloured & { still: Ice | null }
+
+/** What to freeze: a part of the picture, the region at a place, every region of a colour, or everything */
+export type Target = { area: string } | { at: Pt } | { colour: string } | 'all'
+/** 'regions' stops before colours are chosen, and shows each region in its own average colour */
+export type Stop = 'regions' | undefined
+
+const adjusted = (p: Params) => ADJUST_KEYS.map((k) => p[k])
 
 export class Pipeline {
   private src: RGBA | null = null
@@ -37,28 +49,28 @@ export class Pipeline {
   private s = {
     prep: new Stage<Prepared>(), view: new Stage<RGBA>(), guides: new Stage<Guides>(), pockets: new Stage<Int32Array>(), smooth: new Stage<Float32Array>(),
     base: new Stage<Base>(), areas: new Stage<Base>(), cut: new Stage<Cut>(), palette: new Stage<Swatch[]>(), clean: new Stage<Colored>(), ice: new Stage<Ice | null>(),
-    edit: new Stage<EditedState>(), frame: new Stage<Framed>(), dist: new Stage<Float32Array>(), arcs: new Stage<ReturnType<typeof traceArcs>>(),
+    shaped: new Stage<Shaped>(), coloured: new Stage<Dyed>(), edit: new Stage<EditedState>(), frame: new Stage<Framed>(), dist: new Stage<Float32Array>(), arcs: new Stage<ReturnType<typeof traceArcs>>(),
   }
 
   setImage(src: RGBA) { this.src = src; this.srcId++ }
 
   /** The adjusted image as shown: cropped, turned and flipped */
   prepared(p: Params): RGBA {
-    return this.s.view.get(JSON.stringify([this.srcId, p.rotate, p.flipH, p.flipV, p.crop, p.brightness, p.contrast, p.saturation, p.resolution]), () => prepare(this.src!, p))[0]
+    return this.s.view.get(JSON.stringify([this.srcId, FRAME_KEYS.map((k) => p[k]), adjusted(p)]), () => prepare(this.src!, p))[0]
   }
 
   private prep(p: Params): [Prepared, string] {
-    const key = JSON.stringify([this.srcId, p.basis.crop, p.brightness, p.contrast, p.saturation, p.resolution])
+    const key = JSON.stringify([this.srcId, p.basis.crop, adjusted(p)])
     const [v] = this.s.prep.get(key, () => {
-      const img = prepare(this.src!, { ...p, ...basisView(p) })
+      const img = prepare(this.src!, { ...p, ...basisView(p), stretch: 100 })
       return { img, lab: toLabImage(img), W: img.width, H: img.height }
     })
     return [v, key]
   }
 
   /** Regions and colours of a part of the picture as they are now, to be kept. Null if there is nothing there. */
-  freeze(project: Project, what: { area: string } | { at: Pt } | 'all', id: string): Frozen | null {
-    this.run(project)
+  freeze(project: Project, what: Target, id: string, keeps: Keeps = 'both', stop?: Stop): Frozen | null {
+    this.run(project, stop)
     const { params: p, areas, edits } = project, done = this.s.edit.last!, { W, H } = this.s.prep.last!
     let inside: (i: number) => boolean
     if (what === 'all') inside = () => true
@@ -67,16 +79,19 @@ export class Pipeline {
       if (!a) return null
       const m = maskOf(a, areas, basisView(p), W, H)
       inside = (i) => !!m[i]
+    } else if ('colour' in what) {
+      const k = done.palette.findIndex((c) => c.hex === what.colour)
+      inside = (i) => done.color[done.map[i]] === k
     } else {
       const [u, v] = toArt(basisView(p), what.at)
       if (u < 0 || v < 0 || u >= 1 || v >= 1) return null
       const r = done.map[Math.floor(v * H) * W + Math.floor(u * W)]
       inside = (i) => done.map[i] === r
     }
-    return takeFrozen(done, W, H, p, inside, id, [...edits, ...areas].map((e) => e.id))
+    return takeFrozen(done, W, H, p, inside, id, [...edits, ...areas].map((e) => e.id), keeps, project.flow === 'steps')
   }
 
-  run({ params: p, areas, strokes, edits }: Project): Result {
+  run({ flow, params: p, areas, strokes, edits }: Project, stop?: Stop): Result {
     if (!this.src) throw new Error('No image loaded')
     const timings: Record<string, number> = {}
     const s = this.s
@@ -142,54 +157,16 @@ export class Pipeline {
     const kCut = kPieces + price
     const cut = step('merge', s.cut, kCut, () => {
       const r = relabel(pieces.map, cutTree(pieces.tree, price))
-      const area = new Float64Array(r.count), mean = new Float32Array(r.count * 3)
-      for (let i = 0; i < N; i++) { const q = r.map[i]; area[q]++; for (let c = 0; c < 3; c++) mean[q * 3 + c] += lab[i * 3 + c] }
-      for (let q = 0; q < r.count; q++) for (let c = 0; c < 3; c++) mean[q * 3 + c] /= area[q]
       const radius = new Float32Array(r.count), d = edgeDistance(r.map, W, H)
       for (let i = 0; i < N; i++) if (d[i] > radius[r.map[i]]) radius[r.map[i]] = d[i]
-      return { map: r.map, count: r.count, mean, area, radius, borders: bordersOf(r.map, W, H) }
+      return { map: r.map, count: r.count, radius, ...measure(r.map, r.count, lab, W, H) }
     })
 
-    // 3. Choose the colours
     const minArea = p.minArea / (mm * mm), minWidth = p.minWidth / mm
-    const ice = step('frozen', s.ice, JSON.stringify([k0, areas.map((a) => a.frozen?.id)]), () => layIce(areas.flatMap((a) => a.frozen ?? []), p, W, H))
-    const kIce = areas.flatMap((a) => a.frozen?.id ?? [])
-    const kPal = JSON.stringify([kIce, kCut, p.maxColors, p.minColorDistance, p.distinctive, p.colorMode, p.colorMode === 'auto' ? 0 : p.lockedColors, minArea, minWidth])
-    const palette = step('palette', s.palette, kPal, () => {
-      // Pieces that step 4 will absorb anyway must not use up colours
-      let keep = Array.from(cut.area.keys()).filter((q) => cut.area[q] >= minArea && 2 * cut.radius[q] >= minWidth)
-      if (keep.length < 2) keep = Array.from(cut.area.keys())
-      const lab = keep.flatMap((q) => Array.from(cut.mean.subarray(q * 3, q * 3 + 3))), area = keep.map((q) => cut.area[q])
-      const o = { max: p.maxColors, minDistance: p.minColorDistance, distinctive: p.distinctive, mode: p.colorMode, locked: p.lockedColors, minWeight: minArea }
-      let cs: Swatch[]
-      if (o.mode === 'only' && o.locked.length) cs = choosePalette(lab, area, o)
-      else {
-        const at = new Map(keep.map((q, i) => [q, i]))
-        const borders = cut.borders.flatMap(({ a, b, len }) => (at.has(a) && at.has(b) ? [{ a: at.get(a)!, b: at.get(b)!, len }] : []))
-        const choose = (o: PaletteOptions) => protectBorders(choosePalette(lab, area, o), lab, area, borders, o)
-        cs = choose(o)
-        // Colours in frozen parts count towards the maximum, except those the user made by hand
-        const cold = [...new Set((ice?.regions ?? []).filter((r) => r.origin !== 'edited').map((r) => r.hex))]
-        if (cold.length) {
-          cs = followFrozen(cs, cold, o.minDistance)
-          const extra = cold.filter((h) => !cs.some((c) => c.hex === h)).length
-          if (extra && cs.length + extra > o.max) {
-            const own = o.mode === 'auto' ? [] : o.locked
-            cs = choose({ ...o, mode: 'mixed', locked: [...own, ...cold] }).map((c) => ({ ...c, locked: c.locked && own.includes(c.hex) }))
-          }
-        }
-        cs = claimLocked(cs, lab, area.length)
-      }
-      const cold = [...new Set((ice?.regions ?? []).filter((r) => r.origin !== 'edited').map((r) => r.hex))].filter((h) => !cs.some((c) => c.hex === h))
-      return [...cs, ...cold.map((hex) => ({ hex, lab: hexToLab(hex), locked: false, cold: true }))].sort((a, b) => hueKey(hexToLab(a.hex)) - hueKey(hexToLab(b.hex)))
-    })
-
-    // 4. Make every region big enough to colour
     const group = step('pockets', s.pockets, JSON.stringify([kGuide, minArea, minWidth]), () => (walls ? absorbPockets(outlines, W, H, minArea, minWidth) : outlines))
-    const kClean = JSON.stringify([kPal, kLevel, minWidth, p.trimThin, Math.ceil(Math.min(p.outlineSmooth, 61) / 30)])
-    const clean = step('cleanup', s.clean, kClean, () => {
-      const of = Int32Array.from({ length: cut.count }, (_, q) => nearest(palette, [cut.mean[q * 3], cut.mean[q * 3 + 1], cut.mean[q * 3 + 2]]))
-      let map = cut.map
+    const kSize = JSON.stringify([kLevel, minArea, minWidth, p.trimThin, Math.ceil(Math.min(p.outlineSmooth, 61) / 30)])
+    /** Make every region big enough to colour. `of` is the colour of each piece, or in steps its number, and `k` how many there are. */
+    const tidy = (map: Int32Array, of: Int32Array, k: number): Colored => {
       if (group !== outlines) {
         // A pocket given to a shape that is one region becomes part of that region
         const own = new Map<number, number>()
@@ -200,7 +177,7 @@ export class Pipeline {
       if (p.outlineSmooth > 0) {
         const px = Int32Array.from(r.map, (q) => r.color[q])
         const rad = 1 + Math.ceil(Math.min(p.outlineSmooth, 61) / 30)
-        const m = majority(majority(px, W, H, group, rad, palette.length), W, H, group, 2, palette.length)
+        const m = majority(majority(px, W, H, group, rad, k), W, H, group, 2, k)
         const c = components(m, W, H, group), col = new Int32Array(c.count)
         for (let i = 0; i < N; i++) col[c.map[i]] = m[i]
         r = { ...c, color: col }
@@ -212,18 +189,79 @@ export class Pipeline {
         r = mergeSmall(r, W, H, lab, group, minArea, minWidth, detail)
       }
       return r
-    })
+    }
+    const places = { W, H, lab, group, singles, view: basisView(p), minArea, minWidth, detail }
+    const all = areas.flatMap((a) => a.frozen ?? [])
+    forgetOthers(all)
+    const look = { max: p.maxColors, minDistance: p.minColorDistance, distinctive: p.distinctive, mode: p.colorMode, locked: p.lockedColors, minWeight: minArea }
+    const kLook = JSON.stringify([p.maxColors, p.minColorDistance, p.distinctive, p.colorMode, p.colorMode === 'auto' ? 0 : p.lockedColors, minArea])
+    let done: EditedState, kEdit: string, ice: Ice | null, mask: Uint8Array | null = null, shape: Uint8Array | null = null, by: string[][] | null = null
+    if (flow === 'steps') {
+      // Step by step: first the regions, with all that was done to them, and only then their colours
+      const shapes = all.filter((f) => f.keeps !== 'colours'), hues = all.filter((f) => f.keeps !== 'regions')
+      const [made, dyed] = [true, false].map((shape) => edits.filter((e) => (e.kind === 'merge' || e.kind === 'split') === shape))
+      ice = step('frozen', s.ice, JSON.stringify([k0, shapes.map((f) => f.id)]), () => layIce(shapes, p, W, H))
+      const kTidy = JSON.stringify([kCut, kGuide, kSize, p.alike, level && p.level]), kShape = JSON.stringify([kTidy, shapes.map((f) => f.id), made])
+      const join = (map: Int32Array, count: number, group: Int32Array) => joinAlike(map, count, W, H, lab, group, level ? perLevel(level, p.alike, (l) => localParams(p, l).alike) : p.alike)
+      const shaped = step('shapes', s.shaped, kShape, () => {
+        const r = step('cleanup', s.clean, kTidy, () => {
+          const first = join(cut.map, cut.count, outlines), r = tidy(first.map, first.color, first.count)
+          return join(r.map, r.count, group)
+        })
+        const e = applyEdits({ ...places, round: { of: 'regions' }, base: r, ice, edits: made, palette: Array.from({ length: r.count }, () => ({ hex: '#000000', origin: 'auto' as const })) })
+        return { ...e, ...measure(e.map, e.count, lab, W, H) }
+      })
+      if (stop === 'regions') {
+        kEdit = kShape + 'only'
+        done = step('edits', s.edit, kEdit, () => ({
+          ...shaped, color: Int32Array.from({ length: shaped.count }, (_, q) => q),
+          palette: Array.from({ length: shaped.count }, (_, q) => ({ hex: labToHex(shaped.mean.subarray(q * 3, q * 3 + 3) as unknown as Lab), origin: 'auto' as const })),
+        }))
+      } else {
+        const parts = areas.filter((a) => a.colors), kDye = JSON.stringify([kShape, kLook, hues.map((f) => f.id), parts.map((a) => [a.id, a.points, a.covers, a.colors]), parts.some((a) => a.covers === 'rest') && areas.map((a) => a.points)])
+        const { palette, color, still } = step('palette', s.coloured, kDye, () => {
+          const still = hues.length ? colourIce(layIce(hues, p, W, H)!, shaped.map, shaped.count) : null
+          return { ...colourParts(shaped, partsOf(shaped, parts, areas, basisView(p), W, H), parts.map((a) => a.colors!), look, coldOf(still)), still }
+        })
+        kEdit = JSON.stringify([kDye, dyed, p.joinSame])
+        done = step('edits', s.edit, kEdit, () => applyEdits({
+          ...places, round: { of: 'colours', join: p.joinSame, hold: shaped.frozen, apart: shaped.apart }, base: { map: shaped.map, count: shaped.count, color }, ice: still, edits: dyed, palette: named(palette),
+        }))
+      }
+      // Regions keep their place in both rounds, so any pixel tells which was which
+      shape = new Uint8Array(done.count); by = done.frozenBy.map((x) => [...x])
+      const seen = new Uint8Array(done.count)
+      for (let i = 0; i < N; i++) { const r = done.map[i]; if (!seen[r]) { seen[r] = 1; shape[r] = shaped.frozen[shaped.map[i]]; for (const f of shaped.frozenBy[shaped.map[i]]) if (!by[r].includes(f)) by[r].push(f) } }
+      const still = stop === 'regions' ? null : s.coloured.last!.still
+      if (ice || still) mask = Uint8Array.from({ length: N }, (_, i) => (ice && ice.at[i] >= 0 ? 1 : 0) + (still && still.at[i] >= 0 ? 2 : 0))
+      if (stop !== 'regions') done = { ...done, issues: [...shaped.issues, ...done.issues] }
+    } else {
+      // 3. Choose the colours
+      ice = step('frozen', s.ice, JSON.stringify([k0, areas.map((a) => a.frozen?.id)]), () => layIce(all, p, W, H))
+      const kPal = JSON.stringify([all.map((f) => f.id), kCut, kLook, minWidth])
+      const palette = step('palette', s.palette, kPal, () => {
+        // Pieces that step 4 will absorb anyway must not use up colours
+        let keep = Array.from(cut.area.keys()).filter((q) => cut.area[q] >= minArea && 2 * cut.radius[q] >= minWidth)
+        if (keep.length < 2) keep = Array.from(cut.area.keys())
+        const at = new Map(keep.map((q, i) => [q, i]))
+        const borders = cut.borders.flatMap(({ a, b, len }) => (at.has(a) && at.has(b) ? [{ a: at.get(a)!, b: at.get(b)!, len }] : []))
+        return byHue(pickColours(keep.flatMap((q) => Array.from(cut.mean.subarray(q * 3, q * 3 + 3))), keep.map((q) => cut.area[q]), borders, look, coldOf(ice)))
+      })
 
-    // 5. The user's own changes
-    const kEdit = JSON.stringify([kClean, edits])
-    const done = step('edits', s.edit, kEdit, () => applyEdits({
-      base: clean, W, H, lab, group, singles, ice, edits, view: basisView(p), minArea, minWidth, detail,
-      palette: palette.map((c) => ({ hex: c.hex, origin: c.locked ? 'locked' as const : 'auto' as const })),
-    }))
+      // 4. Make every region big enough to colour
+      const kClean = JSON.stringify([kPal, kSize])
+      const clean = step('cleanup', s.clean, kClean, () => tidy(cut.map, Int32Array.from({ length: cut.count }, (_, q) => nearest(palette, [cut.mean[q * 3], cut.mean[q * 3 + 1], cut.mean[q * 3 + 2]])), palette.length))
+
+      // 5. The user's own changes
+      kEdit = JSON.stringify([kClean, edits])
+      done = step('edits', s.edit, kEdit, () => applyEdits({ ...places, base: clean, ice, edits, palette: named(palette) }))
+      const at = ice?.at
+      if (at) mask = Uint8Array.from(at, (q) => +(q >= 0))
+    }
 
     // 6. The part of it on show, the way round it is shown
-    const kFrame = JSON.stringify([kEdit, p.crop, p.rotate, p.flipH, p.flipV])
-    const seen = step('frame', s.frame, kFrame, () => frame(done.map, done.count, W, H, ice?.at ?? null, p, minArea / 4)), { W: w, H: h } = seen
+    const kFrame = JSON.stringify([kEdit, FRAME_KEYS.map((k) => p[k])])
+    const seen = step('frame', s.frame, kFrame, () => frame(done.map, done.count, W, H, mask, p, minArea / 4)), { W: w, H: h } = seen
 
     // 7. Outlines and numbers
     const smoothness = Math.round((p.outlineSmooth / 100) ** 1.5 * 60)
@@ -235,7 +273,7 @@ export class Pipeline {
     const color = seen.ids.map((r) => number.get(done.color[r])!)
     const real = layout(p, w, h, pal.length).scale
     const t1 = performance.now()
-    const { labels, unlabelled } = p.numbers
+    const { labels, unlabelled } = p.numbers && stop !== 'regions'
       ? placeLabels(seen.map, dist, w, h, color, color.length, {
         size: Math.max(p.numberSize, p.numberMin) / real, min: p.numberMin / real, repeat: p.numberRepeat / real, bridge: p.numberBridge / real, tiny: p.tinyRegions,
       })
@@ -249,9 +287,83 @@ export class Pipeline {
     return {
       width: w, height: h, regionMap: seen.map, full: { width: W, height: H, map: done.map }, frozen: seen.frozen, arcs, labels, unlabelled, palette: pal, timings,
       issues: [...done.issues, ...(ice ? hiddenAreas(areas, outlined, outlines, ice) : [])],
-      regions: seen.ids.map((id, r) => ({ id, color: color[r], area: area[r], rings: rings[r], drawn: !!done.drawn[id], frozen: (['no', 'part', 'all'] as const)[done.frozen[id]], frozenBy: done.frozenBy[id] })),
+      regions: seen.ids.map((id, r) => ({ id, color: color[r], area: area[r], rings: rings[r], drawn: !!done.drawn[id], frozen: HOW_MUCH[done.frozen[id]], shape: HOW_MUCH[(shape ?? done.frozen)[id]], frozenBy: (by ?? done.frozenBy)[id] })),
     }
   }
+}
+
+const HOW_MUCH = ['no', 'part', 'all'] as const
+
+/** Average colour and size of each region, and where they touch */
+const measure = (map: Int32Array, count: number, lab: Float32Array, W: number, H: number): Measured => {
+  const area = new Float64Array(count), mean = new Float32Array(count * 3)
+  for (let i = 0; i < map.length; i++) { const q = map[i]; area[q]++; for (let c = 0; c < 3; c++) mean[q * 3 + c] += lab[i * 3 + c] }
+  for (let q = 0; q < count; q++) for (let c = 0; c < 3; c++) mean[q * 3 + c] /= area[q]
+  return { area, mean, borders: bordersOf(map, W, H) }
+}
+
+const named = (cs: Swatch[]) => cs.map((c) => ({ hex: c.hex, origin: c.locked ? 'locked' as const : 'auto' as const }))
+const byHue = (cs: Swatch[]) => cs.sort((a, b) => hueKey(hexToLab(a.hex)) - hueKey(hexToLab(b.hex)))
+/** Colours of frozen parts, except those the user made by hand */
+const coldOf = (ice: Ice | null) => [...new Set((ice?.regions ?? []).filter((r) => r.origin !== 'edited').map((r) => r.hex))]
+
+/** The palette for some regions. Colours only frozen parts have come last, marked as such. */
+function pickColours(lab: number[], area: number[], borders: Border[], o: PaletteOptions, cold: string[]): Swatch[] {
+  let cs: Swatch[]
+  if (o.mode === 'only' && o.locked.length) cs = choosePalette(lab, area, o)
+  else {
+    const choose = (o: PaletteOptions) => protectBorders(choosePalette(lab, area, o), lab, area, borders, o)
+    cs = choose(o)
+    if (cold.length) {
+      // Colours in frozen parts count towards the maximum
+      cs = followFrozen(cs, cold, o.minDistance)
+      const extra = cold.filter((h) => !cs.some((c) => c.hex === h)).length
+      if (extra && cs.length + extra > o.max) {
+        const own = o.mode === 'auto' ? [] : o.locked
+        cs = choose({ ...o, mode: 'mixed', locked: [...own, ...cold] }).map((c) => ({ ...c, locked: c.locked && own.includes(c.hex) }))
+      }
+    }
+    cs = claimLocked(cs, lab, area.length)
+  }
+  return [...cs, ...cold.filter((h) => !cs.some((c) => c.hex === h)).map((hex) => ({ hex, lab: hexToLab(hex), locked: false, cold: true }))]
+}
+
+/** Which part with its own number of colours each region belongs to: its place in the list, or -1. */
+function partsOf(r: Shaped, parts: Area[], areas: Area[], view: View, W: number, H: number): Int32Array {
+  const of = new Int32Array(r.count).fill(-1)
+  // What lies outside a shape goes under the shapes themselves
+  for (const inside of [false, true]) parts.forEach((a, k) => {
+    if ((a.covers === 'inside') !== inside) return
+    const m = maskOf(a, areas, view, W, H), n = new Float64Array(r.count)
+    for (let i = 0; i < m.length; i++) if (m[i]) n[r.map[i]]++
+    n.forEach((v, q) => { if (v >= 0.5 * r.area[q]) of[q] = k })
+  })
+  return of
+}
+
+/**
+ * Colours for finished regions. Each part gets a palette of its own, and the rest of the picture shares one. Nearly
+ * equal colours in two parts become one pencil.
+ */
+function colourParts(r: Shaped, part: Int32Array, limits: number[], o: PaletteOptions, cold: string[]): Coloured {
+  const all: Swatch[] = [], allowed: Set<Swatch>[] = [], at = (q: number): Lab => [r.mean[q * 3], r.mean[q * 3 + 1], r.mean[q * 3 + 2]]
+  for (let k = -1; k < limits.length; k++) {
+    const list = Array.from(part.keys()).filter((q) => part[q] === k), index = new Map(list.map((q, i) => [q, i]))
+    const mine = (allowed[k + 1] = new Set<Swatch>())
+    if (!list.length) { if (k < 0) for (const c of cold) all.push({ hex: c, lab: hexToLab(c), locked: false, cold: true }); continue }
+    const borders = r.borders.flatMap(({ a, b, len }) => (index.has(a) && index.has(b) ? [{ a: index.get(a)!, b: index.get(b)!, len }] : []))
+    const own = pickColours(list.flatMap(at), list.map((q) => r.area[q]), borders, k < 0 ? o : { ...o, max: limits[k], mode: o.mode === 'only' ? 'only' : 'auto' }, k < 0 ? cold : [])
+    for (const c of own) {
+      let same = k < 0 ? undefined : all.find((x) => x.hex === c.hex), near = Math.max(o.minDistance, 5)
+      if (k >= 0 && !same && !c.locked) for (const x of all) { const d = deltaE(x.lab, c.lab); if (d < near) { near = d; same = x } }
+      if (!same) all.push((same = c))
+      mine.add(same)
+      if (k >= 0) same.cold = false
+    }
+  }
+  const palette = byHue(all), sets = allowed.map((s) => palette.map((c) => (s.has(c) ? c : { ...c, cold: true })))
+  // A colour that so far only frozen parts had may now serve another part, but not the ones that did not choose it
+  return { palette, color: Int32Array.from(part, (k, q) => nearest(sets[k + 1], at(q))) }
 }
 
 /** A value for every pixel that has a detail level of its own, and `rest` for the others. */
@@ -281,16 +393,22 @@ function hiddenAreas(areas: Area[], outlined: Map<number, string>, group: Int32A
  * Crop, flip and turn a finished conversion, by looking up where each visible pixel comes from. A region cut by the
  * new edge keeps its colour and number; only slivers smaller than `speck` pixels are left to their neighbours.
  */
-function frame(full: Int32Array, count: number, W: number, H: number, ice: Int32Array | null, p: Params, speck: number): Framed {
-  const c = p.crop, b = p.basis.crop, cropped = !contains(c, b)
-  const mask = (at: (i: number) => number, n: number) => (ice ? Uint8Array.from({ length: n }, (_, i) => +(ice[at(i)] >= 0)) : null)
-  if (!cropped && !p.rotate && !p.flipH && !p.flipV) return { map: full, W, H, ids: Array.from({ length: count }, (_, i) => i), frozen: mask((i) => i, W * H) }
+function frame(full: Int32Array, count: number, W: number, H: number, ice: Uint8Array | null, p: Params, speck: number): Framed {
+  const c = cropOf(p), b = p.basis.crop, cropped = !contains(c, b) || p.angle !== 0
+  const mask = (at: (i: number) => number, n: number) => (ice ? Uint8Array.from({ length: n }, (_, i) => ice[at(i)]) : null)
+  if (!cropped && !p.rotate && !p.flipH && !p.flipV && p.stretch === 100) return { map: full, W, H, ids: Array.from({ length: count }, (_, i) => i), frozen: mask((i) => i, W * H) }
   const cw = Math.max(4, Math.round((W * c.w) / b.w)), ch = Math.max(4, Math.round((H * c.h) / b.h))
-  const turned = p.rotate % 180 !== 0, [w, h] = turned ? [ch, cw] : [cw, ch]
+  const turned = p.rotate % 180 !== 0, [sx, sy] = stretchOf(p), w = Math.max(4, Math.round((turned ? ch : cw) * sx)), h = Math.max(4, Math.round((turned ? cw : ch) * sy))
   const px = (v: number, n: number) => Math.min(n - 1, Math.max(0, Math.floor(v * n)))
   const across = Array.from({ length: w }, (_, x) => toOriginal(p, [(x + 0.5) / w, 0.5])), down = Array.from({ length: h }, (_, y) => toOriginal(p, [0.5, (y + 0.5) / h]))
   const X = (turned ? down : across).map(([u]) => px((u - b.x) / b.w, W)), Y = (turned ? across : down).map(([, v]) => px((v - b.y) / b.h, H))
-  const at = (i: number) => { const x = i % w, y = (i / w) | 0; return turned ? Y[x] * W + X[y] : Y[y] * W + X[x] }
+  const o = toOriginal(p, [0, 0]), u = toOriginal(p, [1, 0]), v = toOriginal(p, [0, 1])
+  const at = (i: number) => {
+    const x = i % w, y = (i / w) | 0
+    // Levelled: rows and columns of the original no longer line up with those of the picture
+    if (p.angle) { const s = (x + 0.5) / w, t = (y + 0.5) / h; return px((o[1] + s * (u[1] - o[1]) + t * (v[1] - o[1]) - b.y) / b.h, H) * W + px((o[0] + s * (u[0] - o[0]) + t * (v[0] - o[0]) - b.x) / b.w, W) }
+    return turned ? Y[x] * W + X[y] : Y[y] * W + X[x]
+  }
   const map = Int32Array.from({ length: w * h }, (_, i) => full[at(i)])
   if (cropped) {
     const parts = components(map, w, h), size = new Float64Array(parts.count), edge = new Uint8Array(parts.count), whole = new Float64Array(count)
@@ -408,6 +526,7 @@ function makeGuides(view: View, areas: Area[], strokes: Stroke[], W: number, H: 
 export function maskOf(a: Area, all: Area[], view: View, W: number, H: number): Uint8Array {
   const m = new Uint8Array(W * H), other = a.covers === 'inside' ? 1 : 0
   if (a.covers !== 'inside') m.fill(1)
+  if (a.covers === 'all') return m
   for (const s of a.covers === 'rest' ? all.filter((x) => x.covers !== 'rest') : [a])
     if (s.points.length) fillPolygon(s.points.map((q) => toArt(view, q)).map(([u, v]) => [u * W, v * H]), W, H, (i) => { m[i] = other })
   return m
