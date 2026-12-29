@@ -9,6 +9,7 @@
   import Section from './Section.svelte'
   import { aspects, useApp, type SourceTool, type ResultTool, type Tab } from './state.svelte'
 
+  let { clear }: { clear: () => void } = $props()
   const app = useApp(), steps = app.flow === 'steps'
 
   const p = $derived(app.project.params)
@@ -190,6 +191,7 @@
     {@render stored()}
   {:else}
     <p class="intro">What you changed by hand on this image. It is applied on top of the settings, and applied again whenever a setting changes.</p>
+    {#if app.changeCount}<button class="wide" onclick={clear}><Icon name="trash" size={15} />Remove all my changes…</button>{/if}
     {#if broken}<p class="alertbox">{broken} change{broken === 1 ? ' was' : 's were'} not applied. The reason is next to {broken === 1 ? 'it' : 'each'}. </p>{/if}
     {@render refit()}
     {#if cropped || turned || resized}
@@ -220,7 +222,6 @@
       {#each starts as s}<li><button onclick={() => begin(s)}><Icon name={s.icon} />{s.name}</button><Help about={s.name} text={s.hint} /></li>{/each}
       <li class="tip">To change, join or remove a colour, click it below the result.</li>
     </ul></Section>
-    {#if app.changeCount}<button class="wide" onclick={() => app.clearChanges()}>Remove all my changes</button>{/if}
     <p class="stored">Belongs to this image only, and is saved with the project.</p>
   {/if}
 </div>
@@ -274,7 +275,7 @@
   .refit p { font-size: 13px }
   .refit button { display: flex; align-items: center; gap: 7px }
   .alertbox { color: var(--warn); font-weight: 600; margin-bottom: 6px }
-  .wide { width: 100%; margin-top: 10px }
+  .wide { width: 100%; margin-bottom: 12px; display: flex; align-items: center; justify-content: center; gap: 7px }
   .starts li { display: flex; align-items: center; gap: 8px; margin-top: 6px }
   .starts li button:first-child { flex: 1; display: flex; align-items: center; gap: 9px }
   .tip { color: var(--soft) }

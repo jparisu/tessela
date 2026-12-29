@@ -4,6 +4,7 @@
   import Icon from './Icon.svelte'
   import PaletteBar from './PaletteBar.svelte'
   import ParamsPanel from './ParamsPanel.svelte'
+  import ResetDialog from './ResetDialog.svelte'
   import ResultPane from './ResultPane.svelte'
   import SourcePane from './SourcePane.svelte'
   import { drawnSample, loadSample, SAMPLES } from './client'
@@ -16,7 +17,7 @@
   const app = $derived(apps[here.flow]), steps = $derived(here.flow === 'steps')
 
   let picker: HTMLInputElement
-  let download = $state() as DownloadDialog
+  let download = $state() as DownloadDialog, resetting = $state<ResetDialog>()
   let main = $state<HTMLElement>()
   let over = $state(false)
   let open = $state({ params: true, source: true, result: true })
@@ -112,6 +113,7 @@
   }
   $effect(() => {
     if (!app.message || app.message.error) return
+    if (app.message.until && app.message.until !== app.project) { app.message = null; return }
     const t = setTimeout(() => (app.message = null), app.message.action ? 15000 : 3000 + app.message.text.length * 45)
     return () => clearTimeout(t)
   })
@@ -146,8 +148,8 @@
     <nav class="tabs" aria-label="Picture"><button aria-pressed={app.pane === 'source'} onclick={() => (app.pane = 'source')}>Original</button><button aria-pressed={app.pane === 'result'} onclick={() => (app.pane = 'result')}>Result</button></nav>
     <main class={[(app.selectedRegion >= 0 || app.pickedIndex >= 0) && 'editing']} bind:this={main} style:--cols={columns} data-tab={app.pane}>
       <section class={['panel', 'params', !open.params && 'shut']}>
-        <div class="head"><h2>Settings</h2>{#if open.params}<button class="reset" title="Put every setting back to its default. Your changes to the image are kept." onclick={() => app.resetSettings()}><Icon name="reset" size={15} />Reset to defaults</button>{/if}<button class="icon fold" title={open.params ? 'Collapse' : 'Expand'} aria-label={open.params ? 'Collapse settings' : 'Expand settings'} aria-expanded={open.params} onclick={() => (open.params = !open.params)}><Icon name={open.params ? 'collapse' : 'expand'} /></button></div>
-        {#if open.params}<ParamsPanel />{/if}
+        <div class="head"><h2>Settings</h2>{#if open.params}<button class="reset" title="Remove your changes, put the settings back, or both. Asks first." onclick={() => resetting?.open()}><Icon name="reset" size={15} />Reset…</button>{/if}<button class="icon fold" title={open.params ? 'Collapse' : 'Expand'} aria-label={open.params ? 'Collapse settings' : 'Expand settings'} aria-expanded={open.params} onclick={() => (open.params = !open.params)}><Icon name={open.params ? 'collapse' : 'expand'} /></button></div>
+        {#if open.params}<ParamsPanel clear={() => resetting?.open('changes')} />{/if}
       </section>
       <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
       <div class="grip" role="separator" aria-orientation="vertical" aria-label="Resize settings" tabindex={open.params ? 0 : -1} onpointerdown={dragSplit('params')} onkeydown={nudge('params')}></div>
@@ -192,7 +194,7 @@
   {#if over && app.image}<div class="overlay">Drop to open this image</div>{/if}
   {#if app.message}<div class={['toast', app.message.error && 'error']} role={app.message.error ? 'alert' : 'status'}><span>{app.message.text}</span>{#if app.message.action}<button class="act" onclick={() => { const a = app.message!.action!; app.message = null; a.run() }}>{app.message.action.name}</button>{/if}<button class="icon" aria-label="Dismiss" onclick={() => (app.message = null)}><Icon name="close" size={15} /></button></div>{/if}
 </div>
-{#key here.flow}<DownloadDialog bind:this={download} {save} />{/key}
+{#key here.flow}<DownloadDialog bind:this={download} {save} /><ResetDialog bind:this={resetting} />{/key}
 
 <style>
   .app { height: 100%; display: flex; flex-direction: column }

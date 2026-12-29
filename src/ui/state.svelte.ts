@@ -74,7 +74,8 @@ export class App {
 
   loading = $state(false)
   busy = $state(false)
-  message = $state.raw<{ text: string; error: boolean; action?: { name: string; run: () => void } } | null>(null)
+  /** `until`: the message goes as soon as the project is no longer this one */
+  message = $state.raw<{ text: string; error: boolean; action?: { name: string; run: () => void }; until?: Project } | null>(null)
 
   view = $state({ zoom: 1, x: 0.5, y: 0.5 })
   sourceTool = $state<SourceTool>('pan')
@@ -168,6 +169,9 @@ export class App {
     const { params: p, areas, strokes, edits } = this.project
     return areas.length + (strokes.length ? 1 : 0) + edits.length + (p.crop.w < 0.9999 || p.crop.h < 0.9999 ? 1 : 0) + (p.rotate || p.flipH || p.flipV || p.angle ? 1 : 0) + (p.resize !== 100 || p.stretch !== 100 ? 1 : 0)
   })
+  /** Whether the image is cropped, turned or resized */
+  framed = $derived.by(() => { const p = this.project.params, q = forNewImage(p); return IMAGE_KEYS.some((k) => k !== 'basis' && JSON.stringify(p[k]) !== JSON.stringify(q[k])) })
+  settingsChanged = $derived.by(() => { const p = this.project.params; return (Object.keys(DEFAULTS) as (keyof Params)[]).some((k) => !(IMAGE_KEYS as readonly string[]).includes(k) && JSON.stringify(p[k]) !== JSON.stringify(DEFAULTS[k])) })
   frozenCount = $derived(this.project.areas.filter((a) => a.frozen).length)
   /** Why "Recalculate" would change something: the regions were made for another part of the image, or another page size */
   misfit = $derived.by((): 'crop' | 'page' | null => {
@@ -233,15 +237,18 @@ export class App {
     const s = styleParams(style), { level, maxColors, minColorDistance, lineWidth, numberSize, numberMin, numberRepeat, numberBridge } = s
     this.patch({ style, level, maxColors, minColorDistance, lineWidth, numberSize, numberMin, numberRepeat, numberBridge, ...levelParams(level) })
   }
-  resetSettings() {
-    this.lent = null
-    this.patch(this.keepImage(DEFAULTS))
-    this.say('All settings are back to their defaults. Your changes to this image were kept.')
-  }
-  clearChanges() {
-    this.commit(blank(this.flow, forNewImage(this.project.params)))
-    this.deselect()
-    this.say('Your changes were removed. Undo brings them back.')
+  /** Both in one undo step. Nothing asks here: the dialog has done that. */
+  reset(changes: boolean, settings: boolean) {
+    if (!changes && !settings) return
+    let next = this.project
+    if (settings) { this.lent = null; next = { ...next, params: this.keepImage(DEFAULTS) } }
+    if (changes) { next = blank(this.flow, forNewImage(next.params)); this.deselect() }
+    this.commit(next)
+    const done = this.project
+    this.message = {
+      text: changes && settings ? 'Your changes were removed, and all settings are back to their defaults.' : changes ? 'Your changes were removed. The settings stay.' : 'All settings are back to their defaults. Your changes stay.',
+      error: false, action: { name: 'Undo', run: () => { if (this.project === done) this.undo() } }, until: done,
+    }
   }
   addEdit(e: Edit) { this.commit({ ...this.project, edits: [...this.project.edits, e] }) }
   removeEdit(id: string) { this.commit({ ...this.project, edits: this.project.edits.filter((e) => e.id !== id) }) }

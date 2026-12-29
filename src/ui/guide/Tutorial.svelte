@@ -25,7 +25,7 @@
   <li><SettingLink to="maxColors" />: set it to the number of pencils you want to use.</li>
 </ul>
 <p>Is the photo dark, pale or tinted? Open <strong>Light and colour</strong>. The original on the left shows every change at once. <SettingLink to="autoLevels" /> is a good first try, then <SettingLink to="shadows" />, <SettingLink to="vibrance" /> and <SettingLink to="warmth" />.</p>
-<p>Lost? <strong>Reset to defaults</strong> puts all settings back and keeps your changes to the image.</p>
+<p>Lost? Press <strong>Reset</strong> at the top of the settings. It asks what to reset: your changes to the image, all settings, or both.</p>
 {@render shot('tutorial-2', 'The editor: settings, the original image and the result side by side')}
 
 <h3>3. Look at the result in different ways</h3>
@@ -58,7 +58,7 @@
   <li><strong>Merge</strong> two neighbours: click one, then the other.</li>
   <li><strong>Cut</strong> a region in two with a short line. This also works across a thin bridge that joins two parts. They stay apart, even with the same colour, until you merge them.</li>
 </ul>
-<p>Every change is listed under <strong>My changes</strong>. <kbd>Ctrl</kbd> + <kbd>Z</kbd> undoes the last one.</p>
+<p>Every change is listed under <strong>My changes</strong>. <kbd>Ctrl</kbd> + <kbd>Z</kbd> undoes the last one, and <strong>Remove all my changes</strong> clears the list after asking you.</p>
 
 <h3>6. Freeze what is finished</h3>
 <p>Happy with one part, but not with the rest? Freeze that part: mark it as an area and press <strong>Freeze</strong>, or click a single region in the result and press <strong>Freeze</strong> there. Then change any setting. The frozen part, hatched on the original, does not change.</p>

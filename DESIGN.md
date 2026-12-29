@@ -67,7 +67,7 @@ it where there is good room. If the smallest allowed number does not fit, it is 
 
 A *style* (Kids, Standard, Detailed) is a starting point. The *detail level* moves all region settings together. A setting
 counts as "changed" when it differs from what the style and level give it, and each one, each section and the whole panel
-can be put back. "Reset to defaults" never touches the user's changes to the image.
+can be put back. "Reset" asks first, and offers the user's changes and the settings separately. Either way it is one undo step.
 
 ## Decisions
 
